@@ -49,6 +49,7 @@ import {
 } from './lib/real-channel.mjs'
 
 import { personaSource } from './layers.mjs'
+import { DISABLED_TOOLS, DISABLED_TOOL_NAMES } from './make-preset.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const SCRATCH = join(ROOT, 'scripts', '.verify-home')
@@ -248,8 +249,13 @@ async function runVerify(anchor) {
   // invisible in the diff; on win32 it is the swap itself: bash in, pwsh out.
   const isWin32 = process.platform === 'win32'
   const expectedAdded = ['subagent_explore', 'subagent_general', ...(isWin32 ? ['bash'] : [])]
-  const expectedRemoved = isWin32 ? ['pwsh'] : []
-  check('tool set is standard\'s plus the named subagents, with the shell gates inverted',
+  // Each disabled row removes every tool it registered, so the expected removal is
+  // expressed as tool names rather than row ids.
+  const expectedRemoved = [
+    ...(isWin32 ? ['pwsh'] : []),
+    ...DISABLED_TOOLS.flatMap(id => DISABLED_TOOL_NAMES[id] ?? []),
+  ]
+  check('tool set is standard\'s plus the named subagents, with the shell gates inverted and the declared rows disabled',
     added.slice().sort().join(',') === expectedAdded.slice().sort().join(',')
       && removed.slice().sort().join(',') === expectedRemoved.slice().sort().join(','),
     `+${added.join(',') || 'none'} / -${removed.join(',') || 'none'} over ${standard.tools.length} tools`)

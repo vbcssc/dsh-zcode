@@ -26,7 +26,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import {
-  PERSONA_FILE, PRESET_PATH, ROOT, render, standardPlugins, standardSource,
+  PERSONA_FILE, PRESET_PATH, ROOT, DISABLED_TOOLS, render, standardPlugins, standardSource,
 } from './make-preset.mjs'
 import {
   delegationRows as layerDelegationRows, topRows as layerTopRows, SUBAGENT_PERSONAS,
@@ -144,6 +144,30 @@ const gateOf = id => committed.match(
 check('the preset inverts the shipped shell gates (bash enabled everywhere, pwsh nowhere)',
   gateOf('tool-bash') === 'false' && gateOf('tool-pwsh') === 'true',
   `tool-bash: ${gateOf('tool-bash') ?? 'row not found'}, tool-pwsh: ${gateOf('tool-pwsh') ?? 'row not found'}`)
+
+// The preset must mount its own compaction engine. The web-app bundle disables the
+// host-plane `compaction-basic`/`command-compact`, so a preset without one fails
+// agent-preset validation with `waiting for compaction`. The engine keeps the
+// shipped `auto: true`: threshold-driven compaction is the intended rhythm here —
+// the host-plane ACP tools compress when the model decides, and an engine that never
+// fires on pressure or overflow leaves the window to the provider's own refusal.
+const compactionGroup = committed.match(/^ {10}- id: compaction\n[\s\S]*?(?=^ {10}- id: )/m)?.[0] ?? ''
+check('the preset mounts the shipped automatic compaction engine',
+  /^ {14}- id: compaction-basic\n {16}name: [^\n]*$/m.test(compactionGroup)
+    && !/^ {18}auto: false$/m.test(compactionGroup),
+  compactionGroup === ''
+    ? 'compaction group absent'
+    : `compaction-basic row: ${/^ {14}- id: compaction-basic$/m.test(compactionGroup)}, auto: false: ${/^ {18}auto: false$/m.test(compactionGroup)}`)
+
+// The preset disables the shipped rows in DISABLED_TOOLS; the row must still be
+// restated (see `every shipped standard child row is restated`) and must carry the
+// gate right after its id/name pair, the position `disableToolRows` writes.
+const gateAfter = (text, id) => text.match(
+  new RegExp(`^ {10}- id: ${id}\\n {12}name: [^\\n]*\\n {12}disabled: (\\S+)`, 'm'))?.[1]
+check('the preset disables exactly the shipped rows it declares',
+  DISABLED_TOOLS.every(id => gateAfter(committed, id) === 'true'),
+  DISABLED_TOOLS.map(id => `${id}: ${gateAfter(committed, id) ?? 'row not found'}`).join(', ')
+    || 'no disabled tools declared')
 
 // The delegation-result guidance is a plugin row, not persona text: ZCode's own Agent
 // tool appends "end your response" to its async result (`tool/handlers/agent.ts`), and a

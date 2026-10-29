@@ -110,6 +110,58 @@ export const SHELL_GATE = {
 }
 
 /**
+ * Shipped tool rows this mode mounts nowhere.
+ *
+ * `tool-schedule` registers `schedule_create`/`schedule_list`/`schedule_update`/
+ * `schedule_delete` against the host `schedule` service. Their definitions occupy
+ * prompt space on every request, and this mode has no scheduled follow-up workflow,
+ * so the row carries `disabled: true` — the same gate form {@link SHELL_GATE} uses.
+ * The row itself stays restated: dropping it would make the child list diverge from
+ * standard's in a way the id-set check cannot tell from upstream drift.
+ */
+export const DISABLED_TOOLS = ['tool-schedule']
+
+/**
+ * The model-facing tool names each disabled row registers, as of the installed dsh.
+ *
+ * `verify-mount.mjs` proves the live preset's tool set equals standard's plus the
+ * named subagents minus these names, so a row that stops registering (or starts
+ * registering) a tool turns that gate red instead of silently changing the roster.
+ */
+export const DISABLED_TOOL_NAMES = {
+  'tool-schedule': ['schedule_create', 'schedule_delete', 'schedule_list', 'schedule_update'],
+}
+
+/**
+ * Add `disabled: true` to shipped tool rows named in {@link DISABLED_TOOLS}.
+ * @param plugins - the shipped child list.
+ * @returns the patched list and the exact lines added, for the proof step.
+ * @throws when a row is missing, misses its id/name pair, or already carries a gate.
+ */
+export function disableToolRows(plugins, ids = DISABLED_TOOLS) {
+  const added = []
+  let patched = plugins
+  for (const id of ids) {
+    const row = patched.match(new RegExp(`^ {10}- id: ${id}\\n {12}name: [^\\n]*\\n`, 'm'))?.[0]
+    if (row === undefined) {
+      throw new Error(`standard child row \`${id}\` not found in its id/name form`)
+    }
+    const after = patched.slice(patched.indexOf(row) + row.length)
+    if (after.startsWith('            disabled:')) {
+      throw new Error(`standard child row \`${id}\` already carries a disabled gate; set it there instead`)
+    }
+    const line = '            disabled: true\n'
+    const next = patched.replace(row, `${row}${line}`)
+    if (next.length !== patched.length + line.length) {
+      throw new Error(`disabling \`${id}\` touched bytes outside its id/name rows`)
+    }
+    patched = next
+    added.push(line.trimEnd())
+  }
+  return { patched, added }
+}
+
+/**
  * Replace the two shell rows' `disabled:` lines with {@link SHELL_GATE}'s values.
  * @param plugins - the shipped child list.
  * @returns the patched list and the exact before/after lines, for the proof step.
@@ -232,8 +284,9 @@ export function dropRetiredSubagentKeys(plugins) {
 export function render({ plugins, persona, delegationRows = [], topRows = [], sourceText, sourceFile, repo }) {
   const { patched: withoutSuffix, removed: suffixLine } = dropPersonaSuffix(plugins)
   const { patched: source } = dropRetiredSubagentKeys(withoutSuffix)
-  const { patched: swapped, block } = swapPersonaPrefix(source, persona)
-  if (swapped.replace(block, source.match(/^(\s+)prefix: (.*)$/m)[0]) !== source) {
+  const { patched: withDisabledTools } = disableToolRows(source)
+  const { patched: swapped, block } = swapPersonaPrefix(withDisabledTools, persona)
+  if (swapped.replace(block, withDisabledTools.match(/^(\s+)prefix: (.*)$/m)[0]) !== withDisabledTools) {
     throw new Error('persona substitution touched bytes outside the prefix line')
   }
   const { patched: withShell, substitutions } = invertShellGating(swapped)
@@ -258,7 +311,7 @@ export function render({ plugins, persona, delegationRows = [], topRows = [], so
   }
   const ids = (text, indent) => [...text.matchAll(new RegExp(`^ {${indent}}- id: (\\S+)$`, 'gm'))].map(m => m[1])
   if (ids(withDelegation, 10).join(',') !== ids(source, 10).join(',')) {
-    throw new Error('top-level child row ids changed; only the persona text and appended rows may differ')
+    throw new Error('top-level child row ids changed; only the persona text, the tool gates, and appended rows may differ')
   }
   const sha = createHash('sha256').update(sourceText).digest('hex')
   const personaChars = persona.replace(/\s+$/, '').length
@@ -271,7 +324,8 @@ export function render({ plugins, persona, delegationRows = [], topRows = [], so
     '# The child list is standard\'s list with these changes: the persona',
     '# `prefix:` line carries the persona text, the two shell `disabled:` gates are',
     '# inverted (bash mounted on every platform, pwsh on none — see SHELL_GATE), the',
-    '# named subagent rows are inserted inside',
+    `# ${DISABLED_TOOLS.join(', ')} is disabled (see DISABLED_TOOLS),`,
+    '# the named subagent rows are inserted inside',
     '# the delegation group, and this bundle\'s own plugin rows are appended at the end.',
     '# The bundle-patch format offers no inheritance and no deep merge, so the whole list',
     '# must be restated here.',

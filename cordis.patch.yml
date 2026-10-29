@@ -6,7 +6,8 @@
 # The child list is standard's list with these changes: the persona
 # `prefix:` line carries the persona text, the two shell `disabled:` gates are
 # inverted (bash mounted on every platform, pwsh on none — see SHELL_GATE), the
-# named subagent rows are inserted inside
+# tool-schedule is disabled (see DISABLED_TOOLS),
+# the named subagent rows are inserted inside
 # the delegation group, and this bundle's own plugin rows are appended at the end.
 # The bundle-patch format offers no inheritance and no deep merge, so the whole list
 # must be restated here.
@@ -141,6 +142,7 @@
             name: '@deepseek-ai/dsh-tool-jobs'
           - id: tool-schedule
             name: '@deepseek-ai/dsh-tool-schedule'
+            disabled: true
           - id: skill-filesystem
             name: '@deepseek-ai/dsh-skill-filesystem'
           - id: tool-skill
