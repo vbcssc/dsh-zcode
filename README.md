@@ -41,21 +41,30 @@ preset 行会让整个 zcode 预设不可获取，已从本 bundle 移除。需�
 
 | 量 | standard | zcode |
 |---|---|---|
-| 装配 persona | 54 字符 | **14953** 字符（+14899） |
-| 整段 system prompt | 5736 字符 | **20512** 字符（+14776） |
+| 装配 persona | 54 字符 | **15452** 字符（+15398） |
+| 整段 system prompt | 5736 字符 | **21011** 字符（+15275）† |
 | 可见工具 | 31 | **29**（+`subagent_explore`、+`subagent_general`、+`bash`、−`pwsh`、−4 个 `schedule_*`） |
 | 处境 context 段 | 无 | 3 条，空 session 时 159 字符 |
 | 守卫投影 | 无 | `zcodeVerification`（host-only，随 session 落盘） |
 
 
-`+14776` 的构成不是巧合，verify-mount 按**逐段集合差**在守：persona 的 `+14899`，加上
+† 整段 system prompt 是**推算值**（原 20512 + persona 增量 499），不是实测：本机
+`verify-mount` 因缺原生绑定跑不完（见 `CLAUDE.md` §3.2），装配层的逐段集合差断言
+当前未执行。persona 那两列是实测（`doctor` 逐字节校验）。
+
+`+15275` 的构成不是巧合，verify-mount 按**逐段集合差**在守：persona 的 `+15398`，加上
 `tool:subagent` 指引句从两个委派工具名扩到四个（139 → 183，+44），再加上 shell 指引随门控
 反转发生的互换 `tool:pwsh`(259) → `tool:bash`(92)，净 −167。两条具名子代理各自注册的
 `tool:subagent_*` 段存在但渲染为空串（0 字符）——0.2.1 只让字母序第一条委派行输出那句话，
 并把所有可见委派工具一次列全。子代理 persona **不**进入父提示词（见下面「已知边界」）。
 
 `# Verifying before reporting` 段有一条反捏造规则：做不到或没完成必须直说，不得编造命令
-输出、测试结果、文件内容或成功战报；doctor 有一条断言守着它。
+输出、测试结果、文件内容或成功战报；doctor 有一条断言守着它。同一段还有一条退出码规则：
+**非零**退出才带 `[exit code: N]` 标记，干净结果不带任何标记——旧版写成"每条结果都带标记"，
+与 `tool-bash/src/render.ts` 的实际行为相反，会让模型把成功读成标记丢失。
+
+`# Git` 段给出提交纪律：只在用户要求时 commit / push，在默认分支上先开分支，不改写已发布
+历史，交互式命令在本环境不可用（`bash-local` 以 `stdin: 'ignore'`、`TERM: 'dumb'` 启动）。
 
 `# Delegation` 段末有一条等待规则：**不要**用 `sleep`、重试循环或轮询 `list_agents` 挂着 turn
 等子代理，而是结束 turn 等运行时投递通知。依据是运行时的真实契约——`tool-subagent` 只返回
@@ -108,7 +117,7 @@ doctor 有四条断言守这些段落，另有两条守插件行与指引文本�
 
 ```
 package.json              dsh.bundle.patch → cordis.patch.yml；exports "./situation"、"./verification-guard"
-text/persona.md           主控 persona 唯一真源（14953 字符）
+text/persona.md           主控 persona 唯一真源（15452 字符）
 src/situation.js          处境插件：注册 3 条 context
 src/subagent-return-guidance.js 委派结果文本：在 activation 结果上追加「现在收尾」指引
 src/read-dedup.js        文件读写结果：重复读折叠成 stub，成功写追加「状态已是最新」；压缩后失效
