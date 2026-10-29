@@ -51,6 +51,14 @@ const call = (callId, name, turn = 1) => ({
   data: { turn, step: 1, callId, name, arguments: '{}' },
 })
 
+/** A committed `tool/call` for a mutating tool, carrying the target `file_path`. */
+const mutatingCall = (callId, name, filePath, turn = 1) => ({
+  type: 'tool/call',
+  seq: 0,
+  time: 0,
+  data: { turn, step: 1, callId, name, arguments: JSON.stringify({ file_path: filePath, old_string: 'a', new_string: 'b' }) },
+})
+
 /** A committed `tool/result` event for one call id. */
 const result = (callId, text, { isError = false, turn = 1 } = {}) => ({
   type: 'tool/result',
@@ -112,6 +120,26 @@ test('a FAILED edit does not mark the turn mutating', () => {
 })
 test('a read does not mark the turn mutating', () => {
   const state = run([call('c1', 'read'), result('c1', 'file text')])
+  assert.equal(state.mutated, false)
+})
+test('a write to the working-notes file does not mark the turn mutating', () => {
+  const state = run([mutatingCall('c1', 'write', '.zcode/notes.md'), result('c1', 'wrote .zcode/notes.md')])
+  assert.equal(state.mutated, false)
+})
+test('an edit to the notes file matches by absolute path and by backslashes too', () => {
+  const abs = run([mutatingCall('c1', 'edit', 'D:\\repo\\.zcode\\notes.md'), result('c1', 'ok')])
+  assert.equal(abs.mutated, false)
+  const rel = run([mutatingCall('c2', 'edit', 'src/.zcode/notes.md'), result('c2', 'ok')])
+  assert.equal(rel.mutated, false)
+})
+test('a write to any other file still marks the turn mutating', () => {
+  const state = run([mutatingCall('c1', 'write', '.zcode/other.md'), result('c1', 'ok')])
+  assert.equal(state.mutated, true)
+  const near = run([mutatingCall('c2', 'write', 'notes.md'), result('c2', 'ok')])
+  assert.equal(near.mutated, true)
+})
+test('a failed notes write does not mark the turn mutating either', () => {
+  const state = run([mutatingCall('c1', 'write', '.zcode/notes.md'), result('c1', 'boom', { isError: true })])
   assert.equal(state.mutated, false)
 })
 test('a successful shell call verifies the turn', () => {
@@ -245,7 +273,7 @@ test('the guard registers its projection under the documented key', () => {
   apply(ctx, { enabled: true, maxContinuations: 1 })
   assert.equal(ctx.registered.length, 1)
   assert.equal(ctx.registered[0].key, PROJECTION_KEY)
-  assert.equal(ctx.registered[0].stateVersion, 1)
+  assert.equal(ctx.registered[0].stateVersion, 2)
 })
 
 test('disabled config registers nothing and listens to nothing', () => {

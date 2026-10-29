@@ -7,6 +7,10 @@ scripts/.verify-home
 
 # 手工调试留下的一次性脚本
 scripts/.tmp-sections.mjs
+scripts/.tmp-*.mjs
+
+# 模型按 persona 的「Working notes」一节写的工作笔记，属会话产物，不进版本库
+.zcode/
 
 # 版本切换/试验时留的本地备份，不是源码
 *.bak-*

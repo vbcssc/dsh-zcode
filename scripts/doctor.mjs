@@ -402,6 +402,28 @@ check('persona gives the git commit procedure: inspect first, stage by name, a f
     && /why the change was made/.test(gitSection),
   gitSection === '' ? 'git section absent' : `git section ${gitSection.length} chars`)
 
+// The working-notes section is an experiment: the model is asked to keep a durable
+// record while it explores and codes. Three things make it more than a wish to "write
+// things down": a fixed path the guard can exempt, a trigger (a finding, a decision, a
+// failed approach — not every tool call), and a boundary against the existing todo tool
+// so the two do not collapse into each other. The path is also asserted against the
+// guard's own constant, because a mismatch there silently makes every notes write look
+// like a code change and steer the turn.
+const notesSection = persona.match(/^# Working notes$\n([\s\S]*?)(?=^# )/m)?.[1] ?? ''
+check('persona tells the model to keep working notes at .zcode/notes.md',
+  /`?\.zcode\/notes\.md`?/.test(notesSection)
+    && /survives compaction/.test(notesSection)
+    && /finding from exploring/.test(notesSection)
+    && /decision with its reason/.test(notesSection)
+    && /Do not log every tool call/.test(notesSection)
+    && /not a task list/.test(notesSection)
+    && /`todo_write`/.test(notesSection),
+  notesSection === '' ? 'working-notes section absent' : `notes section ${notesSection.length} chars`)
+check('the guard exempts exactly the notes path the persona names',
+  readFileSync(join(ROOT, 'src', 'verification-guard.js'), 'utf8').includes(`NOTES_PATH = '.zcode/notes.md'`)
+    && notesSection.includes('.zcode/notes.md'),
+  'guard NOTES_PATH and persona path must agree')
+
 // Minimal-change is the one behaviour Claude Code constrains that this persona had no
 // equivalent for. Each clause blocks a distinct failure seen in practice: unrequested
 // refactors/options, defensive code for states that cannot occur, and abstractions built

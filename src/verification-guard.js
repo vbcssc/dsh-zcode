@@ -58,6 +58,41 @@ export const inject = ['sessionProjections']
 /** Tools whose successful execution means the turn changed a file. */
 export const MUTATING_TOOLS = new Set(['write', 'edit', 'str_replace_editor'])
 
+/**
+ * The working-notes file the persona asks the model to maintain. Writes to it are the
+ * model keeping a record, not the turn changing the code under test, so they must not
+ * demand a verification command: otherwise every exploration-plus-note turn is steered
+ * back to run a shell command, which is exactly the turn shape the notes feature wants
+ * to observe. The comparison is suffix-based on the normalized path so an absolute path
+ * or a Windows path with backslashes matches the same file.
+ */
+export const NOTES_PATH = '.zcode/notes.md'
+
+/**
+ * Whether a tool argument path is the working-notes file.
+ * @param {unknown} path the `file_path` a `write`/`edit` call targeted
+ * @returns {boolean} true when it is the notes file
+ */
+export function isNotesPath(path) {
+  if (typeof path !== 'string') return false
+  return /(^|\/)\.zcode\/notes\.md$/.test(path.replace(/\\/g, '/'))
+}
+
+/**
+ * The `file_path` a mutating call targeted, parsed from its raw arguments.
+ * @param {unknown} raw the `tool/call` `arguments` field (a JSON string)
+ * @returns {string | undefined} the path, or undefined when absent or unparsable
+ */
+export function filePathOf(raw) {
+  if (typeof raw !== 'string') return undefined
+  try {
+    const args = JSON.parse(raw)
+    return typeof args?.file_path === 'string' ? args.file_path : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** Shell tools whose exit status counts as verification. */
 export const SHELL_TOOLS = new Set(['bash', 'pwsh'])
 
@@ -101,11 +136,12 @@ export const Config = z.object({
  * @property {string[]} failures failing shell tool names (bounded by {@link MAX_FAILURES})
  * @property {number} continuations how many times this guard forced continuation this turn
  * @property {Record<string, string>} calls unresolved `callId` → tool name
+ * @property {Record<string, string>} paths unresolved mutating `callId` → target path
  */
 
 /** @returns {GuardState} the empty state. */
 export function emptyState() {
-  return { turn: -1, mutated: false, verified: false, failures: [], continuations: 0, calls: {} }
+  return { turn: -1, mutated: false, verified: false, failures: [], continuations: 0, calls: {}, paths: {} }
 }
 
 /**
@@ -183,7 +219,14 @@ export function fold(state, event) {
       const { callId, name } = event.data
       if (typeof callId !== 'string' || typeof name !== 'string') return state
       if (state.calls[callId] === name) return state
-      return { ...state, calls: { ...state.calls, [callId]: name } }
+      const next = { ...state, calls: { ...state.calls, [callId]: name } }
+      // Keep the target path of a mutating call so the result can decide whether the
+      // write was the notes file. Only write/edit/str_replace_editor carry `file_path`.
+      if (MUTATING_TOOLS.has(name)) {
+        const path = filePathOf(event.data.arguments)
+        if (path !== undefined) next.paths = { ...state.paths, [callId]: path }
+      }
+      return next
     }
     case 'tool/result': {
       const message = event.data.message
@@ -192,17 +235,24 @@ export function fold(state, event) {
       if (typeof callId !== 'string' || toolName === undefined) return state
       const calls = { ...state.calls }
       delete calls[callId]
+      const paths = { ...state.paths }
+      const targetPath = paths[callId]
+      delete paths[callId]
       const isError = message.isError === true
       if (MUTATING_TOOLS.has(toolName)) {
         // A failed edit changed nothing; only a success marks the turn as mutating.
-        return { ...state, calls, ...isError ? {} : { mutated: true } }
+        // A write to the notes file is bookkeeping, not a change to the code under
+        // test, so it is excluded too — the point of the notes is to be written
+        // during exploration, where there is nothing to verify.
+        if (isError || isNotesPath(targetPath)) return { ...state, calls, paths }
+        return { ...state, calls, paths, mutated: true }
       }
-      if (!SHELL_TOOLS.has(toolName)) return { ...state, calls }
+      if (!SHELL_TOOLS.has(toolName)) return { ...state, calls, paths }
       const text = textOf(message.content)
       const code = isError ? undefined : exitCodeOf(text)
-      if (code === 0) return { ...state, calls, verified: true }
-      if (state.failures.length >= MAX_FAILURES) return { ...state, calls }
-      return { ...state, calls, failures: [...state.failures, toolName] }
+      if (code === 0) return { ...state, calls, paths, verified: true }
+      if (state.failures.length >= MAX_FAILURES) return { ...state, calls, paths }
+      return { ...state, calls, paths, failures: [...state.failures, toolName] }
     }
     default:
       return state
@@ -269,7 +319,10 @@ export function apply(ctx, config) {
 
   ctx.sessionProjections.register({
     key: PROJECTION_KEY,
-    stateVersion: 1,
+    // 2 adds `paths` (mutating call → target path) for the working-notes exemption.
+    // A version bump makes `restore` discard older cache rows and refold from events,
+    // which is why the schema can require the new field.
+    stateVersion: 2,
     stateSchema: zod.object({
       turn: zod.number(),
       mutated: zod.boolean(),
@@ -277,6 +330,7 @@ export function apply(ctx, config) {
       failures: zod.array(zod.string()),
       continuations: zod.number(),
       calls: zod.record(zod.string(), zod.string()),
+      paths: zod.record(zod.string(), zod.string()),
     }),
     init: () => emptyState(),
     apply: fold,
