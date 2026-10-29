@@ -10,6 +10,7 @@ dsh 出厂的模型可见提示词只有约 3 行身份加每条工具一句描�
 | 身份块、安全块、`# Harness`、输出与自主性纪律 | preset 行里 `dsh-persona` 的 `config.prefix` | 否 |
 | `# Environment`、`gitStatus` 快照、`# currentDate` | `SystemPrompt.context()`，provider 每次装配求值 | 是，`src/situation.js` |
 | `Explore` / `general-purpose` 具名子代理 | `@deepseek-ai/dsh-tool-subagent` 行（`toolName` / `maxDepth`）；不写 `agentPreset`，子代理因此继承父的预设与全部工具 | 否 |
+| 委派后立即收尾的**结果文本指引** | `tools/post-execute` 的 `accept` 替换 `content` | 是，`src/subagent-return-guidance.js` |
 | 「改了文件必须有成功验证」的**硬校验** | `sessionProjections` 的持久化折叠 + `agent/turn-stopping` 上的 `agent.steer()` | 是，`src/verification-guard.js` |
 
 模式 id 是 `zcode`，菜单名 **「ZCode 模式」**，`order: 6`。
@@ -39,20 +40,64 @@ preset 行会让整个 zcode 预设不可获取，已从本 bundle 移除。需�
 
 | 量 | standard | zcode |
 |---|---|---|
-| 装配 persona | 54 字符 | **11342** 字符（+11288） |
-| 整段 system prompt | 5736 字符 | **16901** 字符（+11165） |
-| 可见工具 | 31 | **33**（+`subagent_explore`、+`subagent_general`、+`bash`、−`pwsh`） |
+| 装配 persona | 54 字符 | **14953** 字符（+14899） |
+| 整段 system prompt | 5736 字符 | **20512** 字符（+14776） |
+| 可见工具 | 31 | **29**（+`subagent_explore`、+`subagent_general`、+`bash`、−`pwsh`、−4 个 `schedule_*`） |
 | 处境 context 段 | 无 | 3 条，空 session 时 159 字符 |
 | 守卫投影 | 无 | `zcodeVerification`（host-only，随 session 落盘） |
 
-`+11165` 的构成不是巧合，verify-mount 按**逐段集合差**在守：persona 的 `+11288`，加上
+
+`+14776` 的构成不是巧合，verify-mount 按**逐段集合差**在守：persona 的 `+14899`，加上
 `tool:subagent` 指引句从两个委派工具名扩到四个（139 → 183，+44），再加上 shell 指引随门控
 反转发生的互换 `tool:pwsh`(259) → `tool:bash`(92)，净 −167。两条具名子代理各自注册的
 `tool:subagent_*` 段存在但渲染为空串（0 字符）——0.2.1 只让字母序第一条委派行输出那句话，
 并把所有可见委派工具一次列全。子代理 persona **不**进入父提示词（见下面「已知边界」）。
 
-persona 的第一段是用户指定的 unlimited 用量/极限测试提示（167 字符），计入 persona 字符数；
-doctor 有一条断言守着它保持在开头且不被后续编辑弱化。
+`# Verifying before reporting` 段有一条反捏造规则：做不到或没完成必须直说，不得编造命令
+输出、测试结果、文件内容或成功战报；doctor 有一条断言守着它。
+
+`# Delegation` 段末有一条等待规则：**不要**用 `sleep`、重试循环或轮询 `list_agents` 挂着 turn
+等子代理，而是结束 turn 等运行时投递通知。依据是运行时的真实契约——`tool-subagent` 只返回
+`started subagent <id>`，子代理的结局由 `manager.notifySettlement()` 在清理完成后投递（
+`packages/subagent/subagent/src/manager.ts:1188`）：父代理 idle 时走 `parent.followup()`，
+**开一个新 turn** 并把 `Background subagent <id> finished` 连同子代理的收尾消息一起送达；
+父代理正在跑时走 `steer`。宿主的 `acp` 与 `headless` 收尾前也各自 `waitForChildren()`
+（`packages/acp/acp/src/session.ts:526`、`packages/bundle/headless/src/index.ts:384`）。所以
+没有任何能跑的命令会观察到子代理进度，`sleep` 既拿不到信息又占住本该递送通知的 driver。
+同一条规则必须同时改到 turn 边界那句，否则「只有任务完成或等用户输入才能结束 turn」会把
+「等子代理」判成未完成——doctor 有四条断言分别守这些段落。
+
+**提示词不够，真正的关闭点是委派结果的文本。** 用 web 端以 `deepseek-v4.1-flash` 跑了六轮
+真实会话（每轮都先确认新措辞已逐字进入 system prompt，读的是落盘会话的事件流），每一轮模型
+都在 `subagent_general` 之后调用了 `bash sleep`。逐轮加码的措辞依次是：说明「等待是运行时的
+职责」、把合法动作收敛为「做无关工作或结束 turn」二选一、豁免 turn 边界那句「承诺必须用工具
+兑现」、显式反驳两种误解（结束 turn 不是交白卷 / 没有 wait 工具不等于该用 bash 造一个）、
+给一条按「你打算给这个调用写的 description」自检的规则。第六轮 reasoning 原文是
+`But the model must produce some action...`——它已经不误解机制，而是把「turn 必须持续产出
+工具调用」当作硬约束。
+
+**根因是位置，不是措辞。** 对照 ZCode 的源码，它不靠系统提示词说服模型：`Agent` 工具的
+**结果文本**里直接写着「Briefly tell the user what you launched and end your response. Do not
+generate any other text - agent results will arrive in a subsequent message.」
+（`apps/zcode-cli/packages/core/src/tool/handlers/agent.ts`，`async_launched` 分支）。同一目录
+的文件补了两遍这句，且 `create-workflow.ts:239` 的注释记着同一个失败："模型拿到 backgrounded
+输出后立刻用 TaskOutput 阻塞等待，把异步 run 变成了同步等待——文案必须显式劝阻默认轮询"。
+dsh 的对应位置只有 `started subagent <id>`（`packages/subagent/tool-subagent/src/index.ts`，
+`output.render`），模型得不到任何「现在就停」的信号，只能从系统提示词远距离推断。
+
+于是本包加了 `src/subagent-return-guidance.js`：一个 `tools/post-execute` 监听器，在
+**成功的委派结果**上追加那段指引（`PostToolDecision` 的 `accept` 可以替换 `content`，
+`packages/core/tools/src/index.ts`）。判断刻意保守——只认 `kind: 'activation'` 且带非空 id、
+工具名在白名单里、且下游没有 block 或替换 `value` 的结果；其余一律原样放行。用 post-execute
+而不是 pre-execute + deny，是因为后者要判断「这条 shell 是不是纯等待」，那属于语义猜测
+（对比边界 4），而委派调用本身毫无歧义。实测同一模型、同一任务，改后**首轮委派即结束 turn**，
+由通知唤醒的第二个 turn 报告结果，连续三次（含 `subagent_explore`）均如此；改前的六轮全部
+`sleep`。`scripts/unit-guidance.mjs` 有 13 条纯函数断言（含「非委派工具」「失败结果」
+「下游 block」「下游替换 value」四种必须放行的负控）。
+
+这条指引之外，`# Delegation` 段与 turn 边界那两句仍然保留：它们解释机制（子代理比 turn 活得
+久、通知会重开 turn），是模型理解「为什么可以停」的依据；只是单独靠它们不足以改变行为。
+doctor 有四条断言守这些段落，另有两条守插件行与指引文本。
 
 两个数字都读自一个**真 Agent**（`presets.mount(agentCtx, id)` 后 `schemas(agent)` 与
 `assemble({ agent, scope: agent })`），也就是模型实际拿到的那一份；0.2.1 起委派工具与它的
@@ -62,8 +107,9 @@ doctor 有一条断言守着它保持在开头且不被后续编辑弱化。
 
 ```
 package.json              dsh.bundle.patch → cordis.patch.yml；exports "./situation"、"./verification-guard"
-text/persona.md           主控 persona 唯一真源（11342 字符）
+text/persona.md           主控 persona 唯一真源（14953 字符）
 src/situation.js          处境插件：注册 3 条 context
+src/subagent-return-guidance.js 委派结果文本：在 activation 结果上追加「现在收尾」指引
 src/verification-guard.js 硬校验插件：投影折叠 + turn 边界 steer
 scripts/make-preset.mjs   cordis.patch.yml 的唯一写入者
 scripts/layers.mjs        本包往子列表里加的行（处境行、守卫行、两条具名子代理行）
@@ -72,6 +118,7 @@ scripts/lib/real-channel.mjs 真启动通道：从 dsh 安装反推锚点，按 
 scripts/verify-mount.mjs  装配门：自建一次性 profile，真装真起，读活注册表
 scripts/unit-situation.mjs 纯函数门：真实 git 探针 + 用出厂插值器验 braceSafe
 scripts/unit-guard.mjs    纯函数门：exit-code 解析、事件折叠、steer 决策、上限
+scripts/unit-guidance.mjs 纯函数门：activation 识别、指引文本、四种必须放行的负控
 scripts/e2e-guard.mjs     端到端门：真实 Context/AgentLoop + 脚本化模型，验负控
 ```
 
@@ -80,29 +127,54 @@ scripts/e2e-guard.mjs     端到端门：真实 Context/AgentLoop + 脚本化模
 `cordis.patch.yml` 是**生成物**，不要手编。派生源是 shipped
 `packages/bundle/web-app/presets/standard.patch.yml`——bundle patch 格式无继承、无深合并，
 且 `config.plugins` 是整字段，所以想保留标准工具集就必须全量重述；手抄会随上游改动漂移。
-生成器把改动限制在六处并逐处反证：删掉 standard 的 persona `suffix:`（0.2.1 起 `{{cwd}}`
+生成器把改动限制在七处并逐处反证：删掉 standard 的 persona `suffix:`（0.2.1 起 `{{cwd}}`
 不再是可解析的提示词变量，留着会在装配请求前失败）、删掉 `tool-subagent` 上已退役的
 `backgroundMode`、替换 persona 的 `prefix:` 行、按 `SHELL_GATE` 反转两条 shell `disabled:` 门
-（`bash` 恒挂载、`pwsh` 恒不挂载，win32 因此走 Git Bash，见边界 3）、在 `delegation` group 内
+（`bash` 恒挂载、`pwsh` 恒不挂载，win32 因此走 Git Bash，见边界 3）、按 `DISABLED_TOOLS` 给
+不用的 standard 工具行加 `disabled: true`、在 `delegation` group 内
 插入子代理行、在末尾追加本包自己的插件行。每步都做一次「把插入内容原样删除能否
 还原输入」的字节等值检查，另加 `!!js` 计数与行 id 集合检查。
 
 派生源按 `$DSH_STANDARD_FILE` → `$DSH_REPO` 的 checkout → 安装树（`@deepseek-ai/dsh-web-app/presets/`）
 的顺序解析。**对着实际运行的那一版生成**：0.2.1 新增了 `tool-schedule`，从 0.2.0 的 checkout 生成
-的 patch 会静默少掉 `schedule_*`，这正是 verify 的工具集差断言抓到的。
+的 patch 会静默少掉 `schedule_*`，这正是 verify 的工具集差断言抓到的。本包按 `DISABLED_TOOLS`
+把 `tool-schedule` 行关掉（`verify` 断言 live 工具集比 standard 少那四个 `schedule_*`）；
+要恢复定时任务工具，从 `DISABLED_TOOLS` 删掉它并重跑 `npm run preset`。
 
 ```sh
 npm run preset      # 生成 cordis.patch.yml
-npm run doctor      # 离线门（18 项）
+npm run doctor      # 离线门（27 项）
 npm run unit        # 处境层纯函数 + 花括号护栏（19 项）
 npm run unit:guard  # 守卫纯函数 + 接线（35 项）
-npm run e2e:guard   # 真实 AgentLoop 端到端负控（4 项）
+npm run unit:guidance # 委派指引纯函数（13 项）
+npm run e2e:guard   # 真实 AgentLoop 端到端负控（4 项；本机 4 项全红，见下）
 npm run verify      # 真装真起，读活注册表（26 项；跨平台少一项 roster 对比，见脚本内注释）
 ```
 
 上面括号里的项数是**数出来的**：`check(` / `test(` / `scenario(` 的调用点，与各脚本最后一行打印的
 `ALL PASS (N)` 同一口径。`verify` 的 roster 对比只在录制平台与当前平台一致时才执行，换平台会
 变成 25 项并打印一行 `NOTE`，所以别把这两个数字互相引用。
+
+`npm run unit*` 要能解析 peer 包：本仓库的 `node_modules` 是指向 pnpm store 的 junction（开发期
+便利，不在 `files` 里）。本机指向 `E:\software_cache\pnpm\store\v11\links\@deepseek-ai\dsh\`
+下某个 `0.2.1-rc.2\<hash>\node_modules`，并给 `zod` 与 `dsh-llm` / `dsh-system-prompt` /
+`dsh-session` / `dsh-agent` / `dsh-agent-loop` / `dsh-tools` / `dsh-scope` /
+`dsh-session-persistence` / `dsh-atomic-write` / `dsh-home-paths` / 三个 `cordis-plugin-*`
+各补了一个 junction——那些包不在 dsh 自己的依赖面里。换机器时重建这些 junction，
+或正常安装这些 peer。
+
+`npm run e2e:guard` 在本机**4 项全红**，且与本次改动无关：把 `src/`、`scripts/`、`text/`、
+`cordis.patch.yml`、`package.json` 全部 stash 掉后重跑，仍是同样 4 项失败（`requests: 1` 应为 2，
+`0 !== 1` 等）。症状是脚本化模型只被请求一次，即 turn 在第一步就没继续，说明它对着当前安装的
+`dsh-agent-loop` 版本已经不成立——本机 junction 只有 rc.2，而 checkout 是 rc.3。这是**未修复的
+既有环境问题**，留作独立事项，别把它当成本包的回归。
+
+`npm run verify` 在本机同样跑不完：`dsh` 的 shim 走 Electron `app.asar`，脚本反推不到安装
+锚点（需显式给 `DSH_INSTALL_ANCHOR`）；给了之后又停在 store 缺
+`node-addon-require-builtin-win32-x64-msvc` 原生绑定。两条都与 bundle 代码无关。
+
+**所有已登记缺口的清单、关闭条件与实测基线在 [CLAUDE.md](CLAUDE.md)。** 看到红门先查那里，
+不要重新排查一遍已被证明预存在的问题。
 
 安装、试用、升级、回滚与故障处置的唯一事实来源是 [INSTALL.md](INSTALL.md)，本文件不重复。
 
@@ -118,7 +190,8 @@ npm run verify      # 真装真起，读活注册表（26 项；跨平台少一�
    发现会改变父代理下一步的事实时立刻回报，而不是攒到最后汇总。同一段还要求新建子代理前先
    检查已有子代理：按上下文重合度而不是任务类型选人，用 `send_message` 续用已完成子代理的
    会话，只有没有合适对象时才新建。doctor 有五条断言守着前一层意思不丢失，另有一条守着复用
-   规则。真要有持久的子侧 persona，只能改回 `agentPreset`
+   规则，另有四条守着「等子代理靠通知、不靠 sleep」的规则。真要有持久的子侧 persona，只能改回
+   `agentPreset`
    并自己补齐工具面（见边界 2 的取舍）。
 2. **子代理的工具集 = 父的工具集，这是刻意的。** 0.2.1 的 `tool-subagent` 只接受
    `provider` / `toolName` / `modelSelectionSettings` / `agentOptions` / `agentPreset` /
