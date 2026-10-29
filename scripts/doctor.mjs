@@ -187,6 +187,24 @@ check('guidance names sleep, list_agents, and the notice, and keeps the shipped 
     && /withGuidance/.test(guidanceSource),
   `source ${guidanceSource.length} chars`)
 
+// The read-dedup row is the same kind of layer: a `tools/post-execute` listener that
+// replaces model-facing content, so it has to stay mounted and its two literals have to
+// keep matching what ZCode shows the model. The compaction invalidation is asserted here
+// as well as in the unit gate because losing it turns every stub into a dangling
+// reference after the first compaction — a silent, context-dependent failure.
+const dedupRow = committed.match(/^ {10}- id: zcode-read-dedup\n {12}name: 'dsh-zcode-mode\/read-dedup'$/m)
+check('the bundle mounts the read-dedup row',
+  dedupRow !== null,
+  dedupRow === null ? 'row absent from the generated patch' : dedupRow[0].trim())
+const dedupSource = readFileSync(join(ROOT, 'src', 'read-dedup.js'), 'utf8')
+check('read-dedup keeps the stub, the freshness sentence, and the compaction invalidation',
+  /file unchanged since your last Read/.test(dedupSource)
+    && /file state is current in your context/.test(dedupSource)
+    && /'compaction\/end'/.test(dedupSource)
+    && /'compaction\/prune'/.test(dedupSource)
+    && /session\/event/.test(dedupSource),
+  `source ${dedupSource.length} chars`)
+
 // A named subagent's tool description is the shipped generic wording — identical for
 // every row (measured by `verify-mount.mjs`) — so the persona is the only surface where
 // the model learns what each named subagent is for. Both names must appear, and every
