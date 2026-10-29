@@ -23,6 +23,7 @@
 
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 import {
   PERSONA_FILE, PRESET_PATH, ROOT, render, standardPlugins, standardSource,
@@ -144,6 +145,25 @@ const gateOf = id => committed.match(
 check('the preset inverts the shipped shell gates (bash enabled everywhere, pwsh nowhere)',
   gateOf('tool-bash') === 'false' && gateOf('tool-pwsh') === 'true',
   `tool-bash: ${gateOf('tool-bash') ?? 'row not found'}, tool-pwsh: ${gateOf('tool-pwsh') ?? 'row not found'}`)
+
+// The delegation-result guidance is a plugin row, not persona text: ZCode's own Agent
+// tool appends "end your response" to its async result (`tool/handlers/agent.ts`), and a
+// live dsh run showed the model sleeping despite six rounds of persona edits. The row has
+// to stay mounted (the patch is generated, so a lost row means a lost layer), and the
+// source has to keep naming the commands the observed failure used.
+const guidanceRow = committed.match(/^ {10}- id: zcode-subagent-return-guidance\n {12}name: 'dsh-zcode-mode\/subagent-return-guidance'$/m)
+check('the bundle mounts the delegation-return guidance row',
+  guidanceRow !== null,
+  guidanceRow === null ? 'row absent from the generated patch' : guidanceRow[0].trim())
+const guidanceSource = readFileSync(join(ROOT, 'src', 'subagent-return-guidance.js'), 'utf8')
+check('guidance names sleep, list_agents, and the notice, and keeps the shipped activation line',
+  /`sleep`/.test(guidanceSource)
+    && /`list_agents`/.test(guidanceSource)
+    && /reopens your turn/.test(guidanceSource)
+    && /end the turn/.test(guidanceSource)
+    && /withGuidance/.test(guidanceSource),
+  `source ${guidanceSource.length} chars`)
+
 // A named subagent's tool description is the shipped generic wording — identical for
 // every row (measured by `verify-mount.mjs`) — so the persona is the only surface where
 // the model learns what each named subagent is for. Both names must appear, and every
@@ -211,6 +231,67 @@ check('persona tells the model to reuse an existing child by context before spaw
     && /context/i.test(reuseParagraph)
     && /task type/i.test(reuseParagraph),
   reuseParagraph === '' ? 'reuse paragraph absent' : reuseParagraph.trim().slice(0, 160))
+
+// Waiting for a background child. A `sleep` (or a retry loop, or repeated
+// `list_agents`) cannot observe a child's progress and only burns the wall clock it
+// was meant to save, while ending the turn costs nothing: the runtime delivers a
+// settlement notice to an idle parent as a new user message (`manager.notifySettlement`
+// → `parent.followup`). The rule is written as a closed set of two legal actions,
+// because naming only the forbidden one leaves a model that believes waiting is its
+// job with no allowed move. It also has to reach the turn-boundary paragraph, which
+// otherwise says a turn may end only when the task is complete or the user is needed.
+const waitParagraph = persona.match(/After a delegation call returns an id, there are exactly two legal[^]*?(?=\n\nFor actions that are hard to reverse)/)?.[0] ?? ''
+check('persona makes ending the turn the only alternative to independent work, and forbids a waiting command',
+  /\btwo legal next actions\b/i.test(waitParagraph)
+    && /\bsleep\b/i.test(waitParagraph)
+    && /`list_agents`/.test(waitParagraph)
+    && /end the turn/i.test(waitParagraph)
+    && /notice/i.test(waitParagraph)
+    && /idle/i.test(waitParagraph),
+  waitParagraph === '' ? 'waiting paragraph absent' : waitParagraph.trim().slice(0, 160))
+
+// The two misconceptions an idle-stop actually runs into, both observed in a live
+// run: (a) ending the turn without the child's answer "wastes" the user's message, so
+// the closing text must feel insufficient; (b) no wait tool exists, so `bash sleep` is
+// constructed as one. Naming only the forbidden command leaves both intact, so each
+// gets its own explicit refutation — and the second must say the tool's ABSENCE is the
+// mechanism, or the model re-derives a substitute.
+const misconception = persona.match(/Two beliefs lead models to violate this[^]*?(?=\n\nEnding the turn)/)?.[0] ?? ''
+check('persona refutes the two reasons a model waits anyway (empty answer, no wait tool)',
+  /real reply/i.test(misconception)
+    && /absence of a wait tool/i.test(misconception)
+    && /busy loop/i.test(misconception),
+  misconception === '' ? 'misconception paragraph absent' : misconception.trim().slice(0, 160))
+
+// A live run showed the model accepting the explanation and still calling `bash sleep`,
+// because it read "the runtime notifies me" as compatible with a wait to fill the time.
+// The refutation therefore needs a test the model can apply to its own next call, and
+// that test has to name the description it would write for the call ("wait for the
+// subagent"), since that is the signal the model actually has in hand.
+const selfCheck = persona.match(/So apply this check to your very next action[^]*?(?=\n\nEnding the turn)/)?.[0] ?? ''
+check('persona gives a self-check that identifies a wait by its own description',
+  /produce anything/i.test(selfCheck)
+    && /only purpose is to let time pass/i.test(selfCheck)
+    && /"wait for the subagent"/i.test(selfCheck),
+  selfCheck === '' ? 'self-check paragraph absent' : selfCheck.trim().slice(0, 160))
+const turnBoundary = persona.match(/^Before ending your turn[^]*?(?=\n\n)/m)?.[0] ?? ''
+check('persona admits a pending child result as a reason to end the turn',
+  /pending child|background child/i.test(turnBoundary) && /notice/i.test(turnBoundary),
+  turnBoundary === '' ? 'turn-boundary paragraph absent' : turnBoundary.trim().slice(-160))
+
+// The turn-boundary paragraph tells the model to discharge any closing promise with
+// tool calls. Waiting for a child is the one promise that must NOT be discharged that
+// way, and a model that reads only the general rule will sleep to keep it. The
+// exemption therefore has to be stated where the rule lives, and it has to name the
+// form the model actually produces ("I will report the result") plus the command it
+// would otherwise reach for.
+const promiseExemption = persona.match(/That third case is an exception to the promise rule[^]*?(?=\n\n)/)?.[0] ?? ''
+check('persona exempts a pending-child promise from the discharge-with-tools rule',
+  /exception to the promise rule/i.test(promiseExemption)
+    && /ending the turn/i.test(promiseExemption)
+    && /waiting/i.test(promiseExemption)
+    && /notice/i.test(promiseExemption),
+  promiseExemption === '' ? 'promise exemption absent' : promiseExemption.trim().slice(0, 160))
 
 process.stdout.write(`\ndoctor (${ROOT}): ${failures.length === 0 ? 'ALL PASS' : `${failures.length} FAILURE(S)`}\n`)
 if (failures.length > 0) process.exitCode = 1

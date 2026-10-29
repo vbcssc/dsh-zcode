@@ -12,6 +12,7 @@
   "exports": {
     ".": "./src/index.js",
     "./situation": "./src/situation.js",
+    "./subagent-return-guidance": "./src/subagent-return-guidance.js",
     "./verification-guard": "./src/verification-guard.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
@@ -33,6 +34,7 @@
     "doctor": "node scripts/doctor.mjs",
     "unit": "node scripts/unit-situation.mjs",
     "unit:guard": "node scripts/unit-guard.mjs",
+    "unit:guidance": "node scripts/unit-guidance.mjs",
     "e2e:guard": "node scripts/e2e-guard.mjs",
     "verify": "node scripts/verify-mount.mjs"
   },

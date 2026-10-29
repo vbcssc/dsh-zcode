@@ -50,6 +50,8 @@ export function topRows() {
   return [
     '          - id: zcode-situation',
     "            name: 'dsh-zcode-mode/situation'",
+    '          - id: zcode-subagent-return-guidance',
+    "            name: 'dsh-zcode-mode/subagent-return-guidance'",
     '          - id: zcode-verification-guard',
     "            name: 'dsh-zcode-mode/verification-guard'",
   ]
