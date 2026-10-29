@@ -205,6 +205,32 @@ check('read-dedup keeps the stub, the freshness sentence, and the compaction inv
     && /session\/event/.test(dedupSource),
   `source ${dedupSource.length} chars`)
 
+// The bash hint row rewrites the shipped `tool:bash` section. The two halves are both
+// load-bearing: the first sentence is kept verbatim from the shipped row so the
+// instruction itself is unchanged, and the second is the correction — the renderer
+// emits `[exit code: N]` only on a non-zero exit (`tool-bash/src/render.ts`), so
+// without it the shipped sentence tells the model to look for a marker that a
+// successful command never has. It must be a `system-prompt/assemble` listener rather
+// than a `section()` re-registration: every row of one preset mounts under a single
+// scope key, so a duplicate section name throws instead of replacing
+// (`scripts/unit-shadow.mjs` asserts both halves of that).
+const hintRow = committed.match(/^ {10}- id: zcode-shell-hint\n {12}name: 'dsh-zcode-mode\/shell-hint'$/m)
+check('the bundle mounts the shell-hint row that rewrites the shipped tool:bash section',
+  hintRow !== null,
+  hintRow === null ? 'row absent from the generated patch' : hintRow[0].trim())
+const hintSource = readFileSync(join(ROOT, 'src', 'shell-hint.js'), 'utf8')
+check('shell-hint keeps the shipped sentence, adds the absent-marker correction, and hooks the assemble waterfall',
+  hintSource.includes('Check the [exit code: N] marker on every bash result')
+    && /Only a non-zero exit produces that marker/.test(hintSource)
+    && /a clean result carries none/.test(hintSource)
+    && /means success, not a lost exit code/.test(hintSource)
+    && /'system-prompt\/assemble'/.test(hintSource)
+    && /exports? (?:const )?SECTION_NAME = 'tool:bash'|SECTION_NAME = 'tool:bash'/.test(hintSource)
+    && /section\.name !== SECTION_NAME/.test(hintSource)
+    && /'tool:bash'/.test(hintSource)
+    && !/systemPrompt\.section\(\{/.test(hintSource),
+  `source ${hintSource.length} chars`)
+
 // A named subagent's tool description is the shipped generic wording — identical for
 // every row (measured by `verify-mount.mjs`) — so the persona is the only surface where
 // the model learns what each named subagent is for. Both names must appear, and every
@@ -281,6 +307,12 @@ check('persona tells the model to reuse an existing child by context before spaw
 // because naming only the forbidden one leaves a model that believes waiting is its
 // job with no allowed move. It also has to reach the turn-boundary paragraph, which
 // otherwise says a turn may end only when the task is complete or the user is needed.
+//
+// This section used to carry three more paragraphs (two misconception refutations and a
+// self-check) that said the same thing four more times; they were removed after the
+// guidance row proved the behaviour is decided by the tool result, not by persona prose
+// (docs/delegation-return-guidance.md). The assertions that guarded them went with them.
+// What remains is the rule and the runtime mechanism that makes stopping safe.
 const waitParagraph = persona.match(/After a delegation call returns an id, there are exactly two legal[^]*?(?=\n\nFor actions that are hard to reverse)/)?.[0] ?? ''
 check('persona makes ending the turn the only alternative to independent work, and forbids a waiting command',
   /\btwo legal next actions\b/i.test(waitParagraph)
@@ -291,30 +323,9 @@ check('persona makes ending the turn the only alternative to independent work, a
     && /idle/i.test(waitParagraph),
   waitParagraph === '' ? 'waiting paragraph absent' : waitParagraph.trim().slice(0, 160))
 
-// The two misconceptions an idle-stop actually runs into, both observed in a live
-// run: (a) ending the turn without the child's answer "wastes" the user's message, so
-// the closing text must feel insufficient; (b) no wait tool exists, so `bash sleep` is
-// constructed as one. Naming only the forbidden command leaves both intact, so each
-// gets its own explicit refutation — and the second must say the tool's ABSENCE is the
-// mechanism, or the model re-derives a substitute.
-const misconception = persona.match(/Two beliefs lead models to violate this[^]*?(?=\n\nEnding the turn)/)?.[0] ?? ''
-check('persona refutes the two reasons a model waits anyway (empty answer, no wait tool)',
-  /real reply/i.test(misconception)
-    && /absence of a wait tool/i.test(misconception)
-    && /busy loop/i.test(misconception),
-  misconception === '' ? 'misconception paragraph absent' : misconception.trim().slice(0, 160))
-
-// A live run showed the model accepting the explanation and still calling `bash sleep`,
-// because it read "the runtime notifies me" as compatible with a wait to fill the time.
-// The refutation therefore needs a test the model can apply to its own next call, and
-// that test has to name the description it would write for the call ("wait for the
-// subagent"), since that is the signal the model actually has in hand.
-const selfCheck = persona.match(/So apply this check to your very next action[^]*?(?=\n\nEnding the turn)/)?.[0] ?? ''
-check('persona gives a self-check that identifies a wait by its own description',
-  /produce anything/i.test(selfCheck)
-    && /only purpose is to let time pass/i.test(selfCheck)
-    && /"wait for the subagent"/i.test(selfCheck),
-  selfCheck === '' ? 'self-check paragraph absent' : selfCheck.trim().slice(0, 160))
+// The turn-boundary paragraph tells the model it may end a turn on a pending child, and
+// must name the notice as the resumption mechanism — otherwise the general "finish your
+// promise with tool calls" rule reads as forbidding an idle stop.
 const turnBoundary = persona.match(/^Before ending your turn[^]*?(?=\n\n)/m)?.[0] ?? ''
 check('persona admits a pending child result as a reason to end the turn',
   /pending child|background child/i.test(turnBoundary) && /notice/i.test(turnBoundary),

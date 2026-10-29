@@ -14,6 +14,7 @@
     "./situation": "./src/situation.js",
     "./subagent-return-guidance": "./src/subagent-return-guidance.js",
     "./read-dedup": "./src/read-dedup.js",
+    "./shell-hint": "./src/shell-hint.js",
     "./verification-guard": "./src/verification-guard.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
@@ -37,6 +38,7 @@
     "unit:guard": "node scripts/unit-guard.mjs",
     "unit:guidance": "node scripts/unit-guidance.mjs",
     "unit:read": "node scripts/unit-read-dedup.mjs",
+    "unit:hint": "node scripts/unit-shell-hint.mjs",
     "e2e:guard": "node scripts/e2e-guard.mjs",
     "verify": "node scripts/verify-mount.mjs"
   },

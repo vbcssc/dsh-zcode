@@ -54,6 +54,8 @@ export function topRows() {
     "            name: 'dsh-zcode-mode/subagent-return-guidance'",
     '          - id: zcode-read-dedup',
     "            name: 'dsh-zcode-mode/read-dedup'",
+    '          - id: zcode-shell-hint',
+    "            name: 'dsh-zcode-mode/shell-hint'",
     '          - id: zcode-verification-guard',
     "            name: 'dsh-zcode-mode/verification-guard'",
   ]
