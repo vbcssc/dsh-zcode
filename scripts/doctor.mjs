@@ -391,6 +391,34 @@ check('persona carries a git policy: ask before committing, branch off the defau
     && /Never rewrite published history/.test(gitSection)
     && /do not work in this environment|non-interactive/.test(gitSection),
   gitSection === '' ? 'git section absent' : gitSection.trim().split('\n')[0].slice(0, 160))
+// The policy above is declarative; a model can recite it and still commit blindly. The
+// three procedural rules below are what turn it into an action: inspect before staging,
+// stage by name (a bare `git add -A` is how a `.env` reaches a commit), and treat a hook
+// failure as "no commit happened" (amending then rewrites the previous commit).
+check('persona gives the git commit procedure: inspect first, stage by name, a failed hook means a new commit',
+  /git status/.test(gitSection) && /git diff/.test(gitSection) && /git log/.test(gitSection)
+    && /Stage files by name rather than `git add -A`/.test(gitSection)
+    && /a hook failure means the commit did not happen/.test(gitSection)
+    && /why the change was made/.test(gitSection),
+  gitSection === '' ? 'git section absent' : `git section ${gitSection.length} chars`)
+
+// Minimal-change is the one behaviour Claude Code constrains that this persona had no
+// equivalent for. Each clause blocks a distinct failure seen in practice: unrequested
+// refactors/options, defensive code for states that cannot occur, and abstractions built
+// for a single call site. The comment rule is the same one the old tail of
+// `# Communicating with the user` carried, moved here where it belongs.
+const writingSection = persona.match(/^# Writing code$\n([\s\S]*?)(?=^# )/m)?.[1] ?? ''
+check('persona constrains change size: no unrequested refactor, no impossible-case handling, no premature abstraction',
+  /smallest change that satisfies the request/.test(writingSection)
+    && /does not need the surrounding code cleaned up/.test(writingSection)
+    && /validation for scenarios that cannot happen/.test(writingSection)
+    && /abstraction for a single call site/.test(writingSection)
+    && /Three similar lines are better than a premature abstraction/.test(writingSection),
+  writingSection === '' ? 'writing-code section absent' : `writing section ${writingSection.length} chars`)
+check('the code-comment rule lives in the Writing code section, not duplicated elsewhere',
+  /A comment earns its place only by stating a constraint/.test(writingSection)
+    && persona.split('Write code that reads like the surrounding code').length - 1 === 1,
+  `occurrences: ${persona.split('Write code that reads like the surrounding code').length - 1}`)
 
 process.stdout.write(`\ndoctor (${ROOT}): ${failures.length === 0 ? 'ALL PASS' : `${failures.length} FAILURE(S)`}\n`)
 if (failures.length > 0) process.exitCode = 1

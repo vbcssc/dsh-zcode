@@ -41,28 +41,19 @@ preset 行会让整个 zcode 预设不可获取，已从本 bundle 移除。需�
 
 | 量 | standard | zcode |
 |---|---|---|
-| 装配 persona | 54 字符 | **13118** 字符（+13064） |
-| 整段 system prompt | 5736 字符 | **18807** 字符（+13071）† |
+| 装配 persona | 54 字符 | **14735** 字符（+14681） |
+| 整段 system prompt | 5736 字符 | **20424** 字符（+14688）† |
 | 可见工具 | 31 | **29**（+`subagent_explore`、+`subagent_general`、+`bash`、−`pwsh`、−4 个 `schedule_*`） |
 | 处境 context 段 | 无 | 3 条，空 session 时 159 字符 |
 | 守卫投影 | 无 | `zcodeVerification`（host-only，随 session 落盘） |
 
-† 2026-10-29 复测，**实测而非推算**：真 boot 后经 `readPresetLive` 读真 Agent 的
-`assemble()`，各段长度 `harness:identity` 48 + `persona-prefix` 13118 + `file-reference` 407
-+ `tool:bash` 222 + 其余工具段 + `deliverable-file-references` 1304 + `harness:source` 325
-+ `web-surface` 1002 = 18807。`tool:bash` 的 222 字符里，前 92 是出厂句，后 130 是本包
-`src/shell-hint.js` 追加的修正（见「结构」一节）。
+† 2026-10-29 复测，**实测而非推算**：真 boot 后创建一个挂 `zcode` 预设的真 Agent，读它的
+`assemble()`。结果：`persona-prefix` 14,735 字符，把全部 section 文本拼起来是 20,424 字符，
+`tool:bash` 段 222 字符（前 92 是出厂句，后 130 是本包 `src/shell-hint.js` 追加的修正），
+可见工具 29 个。persona 源文件是 14,736 字符，装配时尾部换行被 strip 掉一个。
 
-
-† 整段 system prompt 是**推算值**（原 20512 + persona 增量 499），不是实测：本机
-`verify-mount` 因缺原生绑定跑不完（见 `CLAUDE.md` §3.2），装配层的逐段集合差断言
-当前未执行。persona 那两列是实测（`doctor` 逐字节校验）。
-
-`+15275` 的构成不是巧合，verify-mount 按**逐段集合差**在守：persona 的 `+15398`，加上
-`tool:subagent` 指引句从两个委派工具名扩到四个（139 → 183，+44），再加上 shell 指引随门控
-反转发生的互换 `tool:pwsh`(259) → `tool:bash`(92)，净 −167。两条具名子代理各自注册的
-`tool:subagent_*` 段存在但渲染为空串（0 字符）——0.2.1 只让字母序第一条委派行输出那句话，
-并把所有可见委派工具一次列全。子代理 persona **不**进入父提示词（见下面「已知边界」）。
+这两列里 `persona` 一列另有 `doctor` 逐字节断言守着；`tool:bash` 的长度由 `unit:shadow`
+（真 `SystemPrompt` 服务）+ 本次真 boot 双重覆盖。
 
 `# Verifying before reporting` 段有一条反捏造规则：做不到或没完成必须直说，不得编造命令
 输出、测试结果、文件内容或成功战报；doctor 有一条断言守着它。同一段还有一条退出码规则：
@@ -123,7 +114,7 @@ doctor 有四条断言守这些段落，另有两条守插件行与指引文本�
 
 ```
 package.json              dsh.bundle.patch → cordis.patch.yml；exports "./situation"、"./verification-guard"
-text/persona.md           主控 persona 唯一真源（13118 字符）
+text/persona.md           主控 persona 唯一真源（14736 字符）
 src/situation.js          处境插件：注册 3 条 context
 src/subagent-return-guidance.js 委派结果文本：在 activation 结果上追加「现在收尾」指引
 src/read-dedup.js        文件读写结果：重复读折叠成 stub，成功写追加「状态已是最新」；压缩后失效
@@ -162,8 +153,7 @@ scripts/e2e-guard.mjs     端到端门：真实 Context/AgentLoop + 脚本化模
 
 ```sh
 npm run preset      # 生成 cordis.patch.yml
-npm run preset      # 生成 cordis.patch.yml
-npm run doctor      # 离线门（33 项）
+npm run doctor      # 离线门（36 项）
 npm run unit        # 处境层纯函数 + 花括号护栏（19 项）
 npm run unit:guard  # 守卫纯函数 + 接线（35 项）
 npm run unit:guidance # 委派指引纯函数（13 项）

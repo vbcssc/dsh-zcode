@@ -36,7 +36,7 @@
 | 命令 | 结果 | 说明 |
 |---|---|---|
 | `npm run preset` | 生成 `cordis.patch.yml` | 唯一写入者，生成物不手编 |
-| `npm run doctor` | **ALL PASS (33)** | 漂移 + 静态断言 |
+| `npm run doctor` | **ALL PASS (36)** | 漂移 + 静态断言 |
 | `npm run unit` | **ALL PASS (19)** | 处境层 + 花括号护栏 |
 | `npm run unit:guard` | **ALL PASS (35)** | 守卫纯函数 + 接线 |
 | `npm run unit:guidance` | **ALL PASS (13)** | 委派指引，含 4 条负控 |
