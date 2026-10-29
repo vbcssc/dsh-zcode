@@ -11,6 +11,7 @@ dsh 出厂的模型可见提示词只有约 3 行身份加每条工具一句描�
 | `# Environment`、`gitStatus` 快照、`# currentDate` | `SystemPrompt.context()`，provider 每次装配求值 | 是，`src/situation.js` |
 | `Explore` / `general-purpose` 具名子代理 | `@deepseek-ai/dsh-tool-subagent` 行（`toolName` / `maxDepth`）；不写 `agentPreset`，子代理因此继承父的预设与全部工具 | 否 |
 | 委派后立即收尾的**结果文本指引** | `tools/post-execute` 的 `accept` 替换 `content` | 是，`src/subagent-return-guidance.js` |
+| 重复读同一文件折叠成 stub、成功写标注「状态已是最新」 | 同上；并用 `session/event` 的 `compaction/end`、`compaction/prune` 让记录失效 | 是，`src/read-dedup.js` |
 | 「改了文件必须有成功验证」的**硬校验** | `sessionProjections` 的持久化折叠 + `agent/turn-stopping` 上的 `agent.steer()` | 是，`src/verification-guard.js` |
 
 模式 id 是 `zcode`，菜单名 **「ZCode 模式」**，`order: 6`。
@@ -110,6 +111,7 @@ package.json              dsh.bundle.patch → cordis.patch.yml；exports "./sit
 text/persona.md           主控 persona 唯一真源（14953 字符）
 src/situation.js          处境插件：注册 3 条 context
 src/subagent-return-guidance.js 委派结果文本：在 activation 结果上追加「现在收尾」指引
+src/read-dedup.js        文件读写结果：重复读折叠成 stub，成功写追加「状态已是最新」；压缩后失效
 src/verification-guard.js 硬校验插件：投影折叠 + turn 边界 steer
 scripts/make-preset.mjs   cordis.patch.yml 的唯一写入者
 scripts/layers.mjs        本包往子列表里加的行（处境行、守卫行、两条具名子代理行）
@@ -119,6 +121,7 @@ scripts/verify-mount.mjs  装配门：自建一次性 profile，真装真起，�
 scripts/unit-situation.mjs 纯函数门：真实 git 探针 + 用出厂插值器验 braceSafe
 scripts/unit-guard.mjs    纯函数门：exit-code 解析、事件折叠、steer 决策、上限
 scripts/unit-guidance.mjs 纯函数门：activation 识别、指引文本、四种必须放行的负控
+scripts/unit-read-dedup.mjs 纯函数门：读窗口键、stub/新鲜句、压缩失效、五种必须放行的负控
 scripts/e2e-guard.mjs     端到端门：真实 Context/AgentLoop + 脚本化模型，验负控
 ```
 
@@ -143,10 +146,11 @@ scripts/e2e-guard.mjs     端到端门：真实 Context/AgentLoop + 脚本化模
 
 ```sh
 npm run preset      # 生成 cordis.patch.yml
-npm run doctor      # 离线门（27 项）
+npm run doctor      # 离线门（29 项）
 npm run unit        # 处境层纯函数 + 花括号护栏（19 项）
 npm run unit:guard  # 守卫纯函数 + 接线（35 项）
 npm run unit:guidance # 委派指引纯函数（13 项）
+npm run unit:read   # 读写折叠纯函数（30 项）
 npm run e2e:guard   # 真实 AgentLoop 端到端负控（4 项；本机 4 项全红，见下）
 npm run verify      # 真装真起，读活注册表（26 项；跨平台少一项 roster 对比，见脚本内注释）
 ```
