@@ -91,18 +91,17 @@ check('persona references only prompt variables the harness supplies',
   used.every(name => name === 'model'),
   used.length === 0 ? 'no variables' : used.join(', '))
 
-// The user's opening instruction is deliberate: the model should treat the budget as
-// abundant and spend it on thorough investigation instead of truncating work to save
-// tokens. It sits at the very top of the persona, so assert the opening paragraph as a
-// whole rather than letting a later edit quietly bury or soften it.
-const opening = persona.split('\n\n')[0]
-check('persona opens with the unlimited-usage stress-test instruction',
-  /^Remember: we are DeepSeek\./.test(opening)
-    && /usage is unlimited/i.test(opening)
-    && /stress-testing/i.test(opening)
-    && /do not skimp on tokens/i.test(opening)
-    && /spend freely/i.test(opening),
-  opening.slice(0, 160))
+// Anti-fabrication: an unfinished or impossible task must be reported as such. The
+// verification guard catches a missing successful check, not every invented claim, so
+// the prompt itself must forbid fabricated output, results, and success reports.
+const honestyParagraph = persona.match(/Never manufacture a result[^]*?(?=\n\n)/)?.[0] ?? ''
+check('persona forbids fabricated results and fake success reports',
+  /Never manufacture a result/i.test(honestyParagraph)
+    && /cannot do something/i.test(honestyParagraph)
+    && /unfinished/i.test(honestyParagraph)
+    && /Do not invent command output/i.test(honestyParagraph)
+    && /fabricated success/i.test(honestyParagraph),
+  honestyParagraph === '' ? 'honesty paragraph absent' : honestyParagraph.trim().slice(0, 160))
 
 // ── named subagents ───────────────────────────────────────────────────────────────
 // DSH 0.2.1 rejects `persona` and `toolFilter` on tool-subagent, so the persona and the
