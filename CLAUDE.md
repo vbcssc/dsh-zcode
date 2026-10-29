@@ -34,10 +34,11 @@
 | 命令 | 结果 | 说明 |
 |---|---|---|
 | `npm run preset` | 生成 `cordis.patch.yml` | 唯一写入者，生成物不手编 |
-| `npm run doctor` | **ALL PASS (27)** | 漂移 + 静态断言 |
+| `npm run doctor` | **ALL PASS (29)** | 漂移 + 静态断言 |
 | `npm run unit` | **ALL PASS (19)** | 处境层 + 花括号护栏 |
 | `npm run unit:guard` | **ALL PASS (35)** | 守卫纯函数 + 接线 |
 | `npm run unit:guidance` | **ALL PASS (13)** | 委派指引，含 4 条负控 |
+| `npm run unit:read` | **ALL PASS (30)** | 读写折叠，含 5 条负控与 2 条压缩失效 |
 | `npm run e2e:guard` | **4 FAILURE(S)** | **预存在**，见 §3.1 |
 | `npm run verify` | **1 PASS / 1 FAIL** | **本机不可跑完**，见 §3.2 |
 
@@ -114,6 +115,34 @@
 - **关闭条件**：`tool-subagent` 改了 `render`，或 `fork` provider 的返回值形状变化时，
   必须对 `subagent_fork` 补一次真会话。
 - **怎么验**：`docs/delegation-return-guidance.md` §5.2。
+
+### 3.6 读写折叠的失效判据只覆盖 compaction 两类事件
+
+- **已验**（真会话，temp DSH_HOME，zcode 预设）：重复读 → stub（含带 offset/limit 的
+  窗口读）；`edit` 结果带 freshness 后缀且文件真的被改；`/compact` 发出
+  `compaction/end` 后再读同一文件 → 返回全文。
+- **未覆盖**：任何**不经过** `compaction/end` / `compaction/prune` 就缩短上下文的路径。
+  当前 dsh 只有这两类事件会替换 surface 节点，但这是一个**关于上游实现的假设**：
+  若将来新增其它折叠机制（例如按 turn 丢弃早期结果），stub 会指向已经不在上下文里的
+  文本，模型会以为文件没变而其实看不到内容。
+- **关闭条件**：上游新增任何**会在运行期替换 tool/result 节点**的机制时，把它的 session
+  事件名加进 `INVALIDATING_EVENTS`；`unit-read-dedup.mjs` 会逐名断言"该事件后不再返回 stub"。
+- **自查方法**（已在 0.2.1-rc.2/rc.3 上跑过）：
+  ```sh
+  grep -rn "surfaceOp: { op: 'replace'" deepseek-harness/packages --include=*.ts \
+    | grep -v "/tests/" | grep -v "\.spec\." | grep -v "\.client\."
+  ```
+  非测试代码共五处，逐处判定：
+  | 位置 | 替换什么 | 需要失效吗 |
+  |---|---|---|
+  | `compaction-basic/src/region.ts:507` | 摘要替换一段 surface | **是** → `compaction/end` |
+  | `compaction-tool-result-pruner/src/index.ts:169` | 头/中/尾修剪一条 tool/result | **是** → `compaction/prune` |
+  | `core/agent-loop/src/runtime-context.ts:108` | 只替换 `system/message` 节点，不载文件正文 | 否 |
+  | `session-format-v2-to-v3/src/migration.ts:132` | 加载期的格式迁移 | 否 |
+  | `session-format-v2-to-v3/src/validation.ts:71` | 加载期的校验重建 | 否 |
+
+  判据是"这个替换会不会拿走模型已经读过的 tool/result 正文"，不是"它是不是 replace"。
+  上游若加第六处且针对 tool/result，就是新的失效事件。
 
 ## 4. 已知边界（不要再往外推）
 
