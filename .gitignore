@@ -1,0 +1,12 @@
+# 开发期便利：指向 pnpm store 的 junction，只为让 `npm run unit*` 能解析 peer 包。
+# 不在 package.json 的 files 里，也不该进版本库。
+node_modules
+
+# verify-mount 每次重建的一次性 home
+scripts/.verify-home
+
+# 手工调试留下的一次性脚本
+scripts/.tmp-sections.mjs
+
+# 版本切换/试验时留的本地备份，不是源码
+*.bak-*
