@@ -41,16 +41,18 @@ preset 行会让整个 zcode 预设不可获取，已从本 bundle 移除。需�
 
 | 量 | standard | zcode |
 |---|---|---|
-| 装配 persona | 54 字符 | **14735** 字符（+14681） |
-| 整段 system prompt | 5736 字符 | **20424** 字符（+14688）† |
+| 装配 persona | 54 字符 | **15876** 字符（+15822） |
+| 整段 system prompt | 5736 字符 | **21565** 字符（+15829）† |
 | 可见工具 | 31 | **29**（+`subagent_explore`、+`subagent_general`、+`bash`、−`pwsh`、−4 个 `schedule_*`） |
 | 处境 context 段 | 无 | 3 条，空 session 时 159 字符 |
 | 守卫投影 | 无 | `zcodeVerification`（host-only，随 session 落盘） |
 
 † 2026-10-29 复测，**实测而非推算**：真 boot 后创建一个挂 `zcode` 预设的真 Agent，读它的
-`assemble()`。结果：`persona-prefix` 14,735 字符，把全部 section 文本拼起来是 20,424 字符，
+`assemble()`。结果：`persona-prefix` 15,876 字符，把全部 section 文本拼起来是 21,565 字符，
 `tool:bash` 段 222 字符（前 92 是出厂句，后 130 是本包 `src/shell-hint.js` 追加的修正），
-可见工具 29 个。persona 源文件是 14,736 字符，装配时尾部换行被 strip 掉一个。
+可见工具 29 个。persona 源文件是 15,877 字符，装配时尾部换行被 strip 掉一个。这份 persona
+含 `# Working notes` 一节（约 1,125 字符），要求模型把探索结论、决策理由、失败尝试记到
+`.zcode/notes.md`；`verification-guard` 对该路径豁免"改文件必须验证"的规则。
 
 这两列里 `persona` 一列另有 `doctor` 逐字节断言守着；`tool:bash` 的长度由 `unit:shadow`
 （真 `SystemPrompt` 服务）+ 本次真 boot 双重覆盖。
@@ -129,6 +131,8 @@ scripts/unit-situation.mjs 纯函数门：真实 git 探针 + 用出厂插值器
 scripts/unit-guard.mjs    纯函数门：exit-code 解析、事件折叠、steer 决策、上限
 scripts/unit-guidance.mjs 纯函数门：activation 识别、指引文本、四种必须放行的负控
 scripts/unit-read-dedup.mjs 纯函数门：读窗口键、stub/新鲜句、压缩失效、五种必须放行的负控
+scripts/unit-shell-hint.mjs 纯函数门：段改写文本、无 bash 时放行、hook 的是 assemble 而非 section
+scripts/unit-shadow.mjs   真服务门：真 SystemPrompt/Tools + 真 scope，验改写生效与预设间隔离
 scripts/e2e-guard.mjs     端到端门：真实 Context/AgentLoop + 脚本化模型，验负控
 ```
 

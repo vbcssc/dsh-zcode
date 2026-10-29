@@ -17,6 +17,7 @@
 | 委派后立即收尾 | `src/subagent-return-guidance.js`（`tools/post-execute`） |
 | 读写折叠：重复读→stub，写后标"状态最新" | `src/read-dedup.js`（`tools/post-execute`） |
 | 改写出厂 `tool:bash` 提示段（补"只有非零退出才有 marker"） | `src/shell-hint.js`（`system-prompt/assemble`） |
+| 工作笔记：边探索/编码边记到 `.zcode/notes.md` | persona `# Working notes` + guard 路径豁免（`src/verification-guard.js`） |
 
 **姊妹仓库 `../dsh-omo-mode`** 有独立仓库和独立 `CLAUDE.md`。两者共用同一个委派修复，
 但预设有各自的结构差异：
@@ -36,9 +37,9 @@
 | 命令 | 结果 | 说明 |
 |---|---|---|
 | `npm run preset` | 生成 `cordis.patch.yml` | 唯一写入者，生成物不手编 |
-| `npm run doctor` | **ALL PASS (36)** | 漂移 + 静态断言 |
+| `npm run doctor` | **ALL PASS (38)** | 漂移 + 静态断言 |
 | `npm run unit` | **ALL PASS (19)** | 处境层 + 花括号护栏 |
-| `npm run unit:guard` | **ALL PASS (35)** | 守卫纯函数 + 接线 |
+| `npm run unit:guard` | **ALL PASS (39)** | 守卫纯函数 + 接线 + 笔记路径豁免 |
 | `npm run unit:guidance` | **ALL PASS (13)** | 委派指引，含 4 条负控 |
 | `npm run unit:read` | **ALL PASS (30)** | 读写折叠，含 5 条负控与 2 条压缩失效 |
 | `npm run unit:hint` | **ALL PASS (14)** | `tool:bash` 段改写，含 4 条负控 |
@@ -189,6 +190,28 @@ const mount = await mountPreset(context, record.config.id, record.config.plugins
   真 boot 只跑了一个只读 prompt 的探针，没有跑它的全部断言。
 - **关闭条件**：§3.2 的 store 布局修好后，`verify` 里补一条"装配后 `tool:bash` 段等于
   `SECTION_TEXT`"的断言。
+
+### 3.8 工作笔记（`.zcode/notes.md`）：已实现，但**合规率未测**
+
+- **做了什么**：persona 加了 `# Working notes` 一节，要求模型把探索发现、决策理由、失败
+  尝试记到仓库根的 `.zcode/notes.md`，并说明它不是任务清单（`todo_write` 管步骤）。
+  `.zcode/` 已加进 `.gitignore`。
+- **为什么改了 guard**：`verification-guard` 把 `write`/`edit` 都算作"改了文件"，于是
+  "只探索 + 写笔记"的 turn 会被 steer 回来要求跑 shell，正好污染要观察的场景。所以
+  `fold` 现在从 `tool/call` 的 `arguments` 里记下 `file_path`，对 `NOTES_PATH`
+  （`.zcode/notes.md`，按规范化后缀匹配，兼容绝对路径和反斜杠）豁免 `mutated`。
+  投影 `stateVersion` 1 → 2（`restore` 遇到版本不符会丢弃旧缓存行重折，所以 schema 可以
+  直接要求新字段）。`unit:guard` 加 4 个用例（笔记写豁免、绝对/反斜杠匹配、其它文件仍
+  计入、失败写不计入）。
+- **未测**：**模型是否照做，本机没有验证过。** 需要真模型跑一轮，而本机没有可用的模型端点
+  （默认 provider `xkiro` 的 `XKIRO_API_KEY` 不在环境里，本地 LiteLLM 4000 端口也没起；
+  headless 探针拿到的 key 被拒：`AUTH: ... api key ****3970 is invalid`）。
+- **怎么验**（在客户端里，凭据可用）：用一个需要先探索再改代码的小任务（例如给出一个
+  带 bug 的小模块 + 失败测试），看模型是否在 `write`/`edit` 之外**还**写了 `.zcode/notes.md`、
+  条目是否是真发现/决策/失败尝试而不是逐条工具流水，以及"只探索+写笔记"的 turn 有没有被
+  guard steer（不该被 steer）。
+- **关闭条件**：拿到一次真模型运行的结果，把合规情况写进这一节，并据此决定要不要迭代文案或
+  升级为硬约束。
 
 ## 4. 已知边界（不要再往外推）
 
