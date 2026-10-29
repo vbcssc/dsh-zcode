@@ -334,5 +334,52 @@ check('persona exempts a pending-child promise from the discharge-with-tools rul
     && /notice/i.test(promiseExemption),
   promiseExemption === '' ? 'promise exemption absent' : promiseExemption.trim().slice(0, 160))
 
+// The exit-code marker is emitted only for non-zero exits (`tool-bash/src/render.ts`:
+// `else if (result.exitCode !== 0)`), so the absolute "every result carries" wording
+// told the model to read a clean result as a lost marker. The corrected sentence has to
+// keep saying both halves — non-zero is marked, clean carries nothing — or one of them
+// drifts back to the wrong reading.
+const exitMarkerRule = persona.match(/a non-zero exit is reported as[^]*?(?=\. The harness)/)?.[0] ?? ''
+check('persona says a non-zero exit is marked and a clean result carries no marker',
+  /non-zero exit is reported as/.test(exitMarkerRule)
+    && /clean result carries no marker/.test(exitMarkerRule)
+    && /absent marker as success/.test(exitMarkerRule),
+  exitMarkerRule === '' ? 'exit-marker rule absent' : exitMarkerRule.slice(0, 160))
+
+// Plan mode is a session mode, not a tool: `plan` is registered as a slash command
+// (`plan-mode/src/index.ts`, inside `ctx.inject(['commands'])`) and the only tool is
+// `exit_plan_mode`. The old sentence named a tool that does not exist and repeated six
+// paragraphs plan-mode already renders when the mode is active. Its removal has to
+// stay removed, and the persona must not reintroduce a `plan` tool by name.
+check('persona does not claim a `plan` tool submits the plan',
+  !/the plan tool/i.test(persona)
+    && !/\bplan_write\b/.test(persona)
+    && /exit_plan_mode/.test(committed),
+  `plan-tool mentions: ${(persona.match(/the plan tool/gi) ?? []).length}`)
+
+// Web keeps mid-turn text in the transcript and folds it into process detail
+// (`presentation-policy.ts`: `foldCompletedTurns: true`), so "may not be shown" described
+// a CLI behaviour that does not happen here. Folding is not discarding; the actionable
+// half — put conclusions in the final message — has to survive the correction.
+const midTurnTextRule = persona.match(/Text you write between tool calls[^]*?(?=\. Everything)/)?.[0] ?? ''
+check('persona describes mid-turn text as folded, not as possibly hidden',
+  /folded into the turn's process detail/.test(midTurnTextRule)
+    && !/may not be shown/i.test(persona)
+    && /final text message of your turn/.test(persona),
+  midTurnTextRule === '' ? 'mid-turn text rule absent' : midTurnTextRule.slice(0, 160))
+
+// The bundle had no git policy at all: `commit`, `push`, and `branch` appeared zero
+// times in the persona. The shipped bash description says nothing either, so nothing
+// stopped a model from committing on the default branch unprompted. The four rules here
+// mirror ZCode's bash guidance; the interactive-command note is grounded in this
+// harness (`bash-local` spawns with `stdin: 'ignore'` and `TERM: 'dumb'`).
+const gitSection = persona.match(/^# Git$\n([\s\S]*?)(?=^# )/m)?.[1] ?? ''
+check('persona carries a git policy: ask before committing, branch off the default, no history rewrites',
+  /Commit or push only when the user asks/.test(gitSection)
+    && /default branch, branch first/.test(gitSection)
+    && /Never rewrite published history/.test(gitSection)
+    && /do not work in this environment|non-interactive/.test(gitSection),
+  gitSection === '' ? 'git section absent' : gitSection.trim().split('\n')[0].slice(0, 160))
+
 process.stdout.write(`\ndoctor (${ROOT}): ${failures.length === 0 ? 'ALL PASS' : `${failures.length} FAILURE(S)`}\n`)
 if (failures.length > 0) process.exitCode = 1
