@@ -15,6 +15,8 @@
 | 具名子代理 `explore` / `general` | `@deepseek-ai/dsh-tool-subagent` 行 |
 | turn 边界硬校验：改了文件却没成功验证 | `src/verification-guard.js` |
 | 委派后立即收尾 | `src/subagent-return-guidance.js`（`tools/post-execute`） |
+| 读写折叠：重复读→stub，写后标"状态最新" | `src/read-dedup.js`（`tools/post-execute`） |
+| 改写出厂 `tool:bash` 提示段（补"只有非零退出才有 marker"） | `src/shell-hint.js`（`system-prompt/assemble`） |
 
 **姊妹仓库 `../dsh-omo-mode`** 有独立仓库和独立 `CLAUDE.md`。两者共用同一个委派修复，
 但预设有各自的结构差异：
@@ -34,11 +36,13 @@
 | 命令 | 结果 | 说明 |
 |---|---|---|
 | `npm run preset` | 生成 `cordis.patch.yml` | 唯一写入者，生成物不手编 |
-| `npm run doctor` | **ALL PASS (29)** | 漂移 + 静态断言 |
+| `npm run doctor` | **ALL PASS (33)** | 漂移 + 静态断言 |
 | `npm run unit` | **ALL PASS (19)** | 处境层 + 花括号护栏 |
 | `npm run unit:guard` | **ALL PASS (35)** | 守卫纯函数 + 接线 |
 | `npm run unit:guidance` | **ALL PASS (13)** | 委派指引，含 4 条负控 |
 | `npm run unit:read` | **ALL PASS (30)** | 读写折叠，含 5 条负控与 2 条压缩失效 |
+| `npm run unit:hint` | **ALL PASS (14)** | `tool:bash` 段改写，含 4 条负控 |
+| `npm run unit:shadow` | **ALL PASS (8)** | 真 `SystemPrompt`/`Tools` 服务下的改写与作用域隔离 |
 | `npm run e2e:guard` | **4 FAILURE(S)** | **预存在**，见 §3.1 |
 | `npm run verify` | **1 PASS / 1 FAIL** | **本机不可跑完**，见 §3.2 |
 
@@ -78,9 +82,20 @@
    FAIL the boot threw — dsh: host preparation failed:
    No usable native binding found for node-addon-require-builtin-win32-x64-msvc (auto)
    ```
-   `E:\software_cache\pnpm\store\v11\links\@\node-addon-require-builtin\0.1.9\...` 里只有
-   JS，没有 `win32-x64-msvc` 的 `.node`。这是 store 内容不全，不是版本不匹配。
-- **关闭条件**：store 里补上该 native binding 后 `verify` 跑满 26 项。
+   根因已查明：`node-addon-require-builtin` 用 `require('node-addon-require-builtin-win32-x64-msvc')`
+   找平台包，而该平台的 junction 装在**另一个 store hash** 的
+   `node_modules/` 下，不在 `node-addon-require-builtin` 的解析链上。所以不是缺文件，
+   是 pnpm store 的链接布局断了一环。
+   **绕过**（2026-10-29 实测有效，真 boot 7.9 秒跑通）：
+   ```sh
+   NODE_PATH="E:/software_cache/pnpm/store/v11/links/@/node-addon-require-builtin-win32-x64-msvc/0.1.9/<hash>/node_modules" \
+   DSH_INSTALL_ANCHOR="E:/software_cache/pnpm/store/v11/links/@deepseek-ai/dsh/0.2.1-rc.2/<hash>/node_modules/@deepseek-ai/dsh/package.json" \
+   npm run verify
+   ```
+- **关闭条件**：把平台包放进 `node-addon-require-builtin` 自己的 `node_modules`（或让 store
+  布局回到 pnpm 默认的 hoisted 形状）后，不需要 `NODE_PATH` 也能跑满 26 项。
+- **注意**：加了 `NODE_PATH` 只解决“能 boot”，`verify` 的其余断言（工具集差、persona 逐字节）
+  是否全绿尚未复跑；2026-10-29 只跑通了一个读 prompt 的探针。
 - **这意味着**：装配层断言（工具集差、persona 逐字节、prompt 分段差）本机目前**没有**执行，
   最后一次全绿是在有完整 store 的机器上。改 `layers.mjs` / persona 数字时，`doctor` 能守
   漂移，但守不住"装配结果是否真等于预期"。
@@ -143,6 +158,37 @@
 
   判据是"这个替换会不会拿走模型已经读过的 tool/result 正文"，不是"它是不是 replace"。
   上游若加第六处且针对 tool/result，就是新的失效事件。
+
+### 3.7 `tool:bash` 段的改写：已验证，以及为什么不能用 `section()` 覆盖
+
+**已验证**（2026-10-29，真 boot + 真 preset mount + 真 Agent `assemble()`）：
+装配后的 prompt 中 `tool:bash` 段为 222 字符 —— 前 92 是出厂句，后 130 是本包
+`src/shell-hint.js` 追加的修正；`marker on every bash result` 在整个 prompt 里只出现
+**1 次**；`tool:bash` 段只有 **1 个**。离线门 `unit:hint`（14 项）与 `unit:shadow`（8 项）
+同口径覆盖。
+
+**关键教训：`systemPrompt.section()` 不能在 bundle 内覆盖同名段。**
+文档写的是"scoped section shadows a global section with the same name"，这没错，但
+`agent-preset-registry.activate()` 给**整棵 preset 插件树**只 `createScope` 一次：
+
+```ts
+const scope = createScope(this.owner, key)
+const context = scope.ctx.extend({ baseUrl: record.context.baseUrl })
+const mount = await mountPreset(context, record.config.id, record.config.plugins)
+```
+
+所以 `tool-bash` 行和本包的行拿的是**同一个 scope key → 同一层**，`sections.insert`
+遇到重名直接抛 `prompt section "tool:bash" is already registered`，不是覆盖。
+`unit:shadow` 有一个用例专门断言这个抛错，防止将来有人把它"简化"回 `section()`。
+
+**实际用的机制**：`system-prompt/assemble` waterfall。契约是"返回值权威 + 按 scope 过滤
+（`scopeTarget`）"，所以本 preset 的监听器只改本 preset 的装配，别的 preset 看不到。
+`unit:shadow` 用真服务验证了隔离：第二个 preset 挂同名出厂段时仍读到出厂句。
+
+- **未覆盖**：完整 boot 下**没有**跑过 `verify-mount`（原因见 §3.2 的 native binding）。
+  真 boot 只跑了一个只读 prompt 的探针，没有跑它的全部断言。
+- **关闭条件**：§3.2 的 store 布局修好后，`verify` 里补一条"装配后 `tool:bash` 段等于
+  `SECTION_TEXT`"的断言。
 
 ## 4. 已知边界（不要再往外推）
 

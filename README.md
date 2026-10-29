@@ -41,11 +41,17 @@ preset 行会让整个 zcode 预设不可获取，已从本 bundle 移除。需�
 
 | 量 | standard | zcode |
 |---|---|---|
-| 装配 persona | 54 字符 | **15452** 字符（+15398） |
-| 整段 system prompt | 5736 字符 | **21011** 字符（+15275）† |
+| 装配 persona | 54 字符 | **13118** 字符（+13064） |
+| 整段 system prompt | 5736 字符 | **18807** 字符（+13071）† |
 | 可见工具 | 31 | **29**（+`subagent_explore`、+`subagent_general`、+`bash`、−`pwsh`、−4 个 `schedule_*`） |
 | 处境 context 段 | 无 | 3 条，空 session 时 159 字符 |
 | 守卫投影 | 无 | `zcodeVerification`（host-only，随 session 落盘） |
+
+† 2026-10-29 复测，**实测而非推算**：真 boot 后经 `readPresetLive` 读真 Agent 的
+`assemble()`，各段长度 `harness:identity` 48 + `persona-prefix` 13118 + `file-reference` 407
++ `tool:bash` 222 + 其余工具段 + `deliverable-file-references` 1304 + `harness:source` 325
++ `web-surface` 1002 = 18807。`tool:bash` 的 222 字符里，前 92 是出厂句，后 130 是本包
+`src/shell-hint.js` 追加的修正（见「结构」一节）。
 
 
 † 整段 system prompt 是**推算值**（原 20512 + persona 增量 499），不是实测：本机
@@ -117,10 +123,11 @@ doctor 有四条断言守这些段落，另有两条守插件行与指引文本�
 
 ```
 package.json              dsh.bundle.patch → cordis.patch.yml；exports "./situation"、"./verification-guard"
-text/persona.md           主控 persona 唯一真源（15452 字符）
+text/persona.md           主控 persona 唯一真源（13118 字符）
 src/situation.js          处境插件：注册 3 条 context
 src/subagent-return-guidance.js 委派结果文本：在 activation 结果上追加「现在收尾」指引
 src/read-dedup.js        文件读写结果：重复读折叠成 stub，成功写追加「状态已是最新」；压缩后失效
+src/shell-hint.js        改写出厂 tool:bash 提示段：补上「只有非零退出才有 marker」这半句
 src/verification-guard.js 硬校验插件：投影折叠 + turn 边界 steer
 scripts/make-preset.mjs   cordis.patch.yml 的唯一写入者
 scripts/layers.mjs        本包往子列表里加的行（处境行、守卫行、两条具名子代理行）
@@ -155,11 +162,14 @@ scripts/e2e-guard.mjs     端到端门：真实 Context/AgentLoop + 脚本化模
 
 ```sh
 npm run preset      # 生成 cordis.patch.yml
-npm run doctor      # 离线门（29 项）
+npm run preset      # 生成 cordis.patch.yml
+npm run doctor      # 离线门（33 项）
 npm run unit        # 处境层纯函数 + 花括号护栏（19 项）
 npm run unit:guard  # 守卫纯函数 + 接线（35 项）
 npm run unit:guidance # 委派指引纯函数（13 项）
 npm run unit:read   # 读写折叠纯函数（30 项）
+npm run unit:hint   # bash 提示段改写纯函数（14 项）
+npm run unit:shadow # 段改写 + 真 SystemPrompt 服务（8 项）
 npm run e2e:guard   # 真实 AgentLoop 端到端负控（4 项；本机 4 项全红，见下）
 npm run verify      # 真装真起，读活注册表（26 项；跨平台少一项 roster 对比，见脚本内注释）
 ```
