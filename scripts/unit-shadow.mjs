@@ -29,6 +29,7 @@ import { pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
+import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
 
 import { SECTION_NAME, SECTION_TEXT, apply } from '../src/shell-hint.js'
 
@@ -80,6 +81,9 @@ async function harness({ shadow, bashMount }) {
   const ctx = new Context()
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(Tools, {})
+  // 0.2.2 moved execution out of the tools row; without a mounted executor every
+  // assembly that reaches the tool table fails with ToolExecutorUnavailableError.
+  await ctx.plugin(NativeToolExecutor)
   if (bashMount) {
     ctx.tools.register({
       name: 'bash',
@@ -137,6 +141,7 @@ await test('a second preset with its own shipped section keeps the shipped wordi
   const ctx = new Context()
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(Tools, {})
+  await ctx.plugin(NativeToolExecutor)
   ctx.tools.register({
     name: 'bash',
     description: 'Run a shell command.',

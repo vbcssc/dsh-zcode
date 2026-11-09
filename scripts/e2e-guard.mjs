@@ -30,10 +30,12 @@ import LlmRuntime, { ToolCallId, createUserMessage, LlmAdapter } from '@deepseek
 import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime, { defineContentToolFixture } from '@deepseek-ai/dsh-tools'
+import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 
+import { contentTool } from './lib/content-tool.mjs'
 import * as Guard from '../src/verification-guard.js'
 
 /** A text-only scripted model response. */
@@ -95,6 +97,9 @@ async function harness(adapter) {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, { personaPrefix: '' })
   await ctx.plugin(ToolRuntime)
+  // 0.2.2 took execution out of the tools row: a composition has to mount an
+  // executor, otherwise every call settles as ToolExecutorUnavailableError.
+  await ctx.plugin(NativeToolExecutor)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(AgentLoop, { agents: [] })
   ctx.llm.registerAdapter(['mock'], adapter)
@@ -123,10 +128,15 @@ async function send(agent, text) {
   agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }))
 }
 
-/** Register the stand-in `edit` and `bash` tools; the results are scripted by shellExit. */
+/**
+ * Register the stand-in tools the scenarios call; `bash` results are scripted by
+ * `shellExit`. `write` exists because the record-file scenarios need a real successful
+ * `write` — a call to an unregistered tool fails, and a failed call is exempt from the
+ * mutation rule for a different reason than the one under test.
+ */
 function registerTools(ctx, { shellExit }) {
-  const runs = { edit: 0, bash: 0 }
-  ctx.tools.register(defineContentToolFixture({
+  const runs = { edit: 0, bash: 0, write: 0 }
+  ctx.tools.register(contentTool({
     name: 'edit',
     description: 'stand-in edit',
     parameters: { file: { type: 'string', required: true } },
@@ -135,7 +145,16 @@ function registerTools(ctx, { shellExit }) {
       return [{ type: 'text', text: 'edited' }]
     },
   }))
-  ctx.tools.register(defineContentToolFixture({
+  ctx.tools.register(contentTool({
+    name: 'write',
+    description: 'stand-in write',
+    parameters: { file_path: { type: 'string', required: true } },
+    async execute() {
+      runs.write += 1
+      return [{ type: 'text', text: 'wrote' }]
+    },
+  }))
+  ctx.tools.register(contentTool({
     name: 'bash',
     description: 'stand-in shell',
     parameters: { command: { type: 'string', required: true } },
@@ -259,6 +278,65 @@ await scenario('a turn with no file changes is never steered', async () => {
 
   assert.equal(steerMessages(agent).length, 0)
   assert.equal(adapter.requests.length, 2, `requests: ${adapter.requests.length}`)
+})
+
+// ── 5 · the record-file exemption is driven by the real session header cwd ────
+await scenario('a project-root record write is exempt, resolved through the real session cwd', async () => {
+  // The exemption is only correct if the fold can see the session working directory,
+  // and the fold's only honest source for it is the session header. `unit-guard` feeds
+  // `emptyState(cwd)` by hand, so it cannot prove the wiring: that `meta.cwd` reaches
+  // the header and that the projection's `init(header)` reads it. This scenario does.
+  const cwd = 'D:\\repo'
+  const adapter = new MockAdapter([
+    toolCallResponse('c1', 'write', { file_path: '经验教训.md' }),
+    textResponse('Recorded the lesson.'),
+  ])
+  const ctx = await harness(adapter)
+  const runs = registerTools(ctx, { shellExit: 0 })
+  const agent = await ctx.agentLoop.create(
+    SessionId('e2e-5'),
+    { provider: 'mock', model: 'mock' },
+    { cwd },
+  )
+  await send(agent, 'write down what you learned')
+  await waitForIdle(ctx, agent)
+
+  assert.equal(agent.session.header.cwd, cwd, 'the header carries the cwd')
+  // Without this the whole scenario is vacuous: an unregistered tool fails, and a
+  // failed write is exempt from the mutation rule for the wrong reason.
+  assert.equal(runs.write, 1, 'the write actually executed')
+  const readResult = agent.session.snapshotEvents()
+    .filter(event => event.type === 'tool/result')
+  assert.equal(readResult.length, 1)
+  assert.equal(readResult[0].data.message.isError, false, 'the write succeeded')
+  const state = ctx.sessionProjections.stateOf(agent.session, Guard.PROJECTION_KEY)
+  assert.equal(state?.cwd, cwd, 'the projection read the cwd out of the header')
+  assert.equal(state?.mutated, false, 'a project-root record is bookkeeping, not a code change')
+  assert.equal(steerMessages(agent).length, 0, 'a records-only turn is not steered')
+})
+
+// ── 6 · the same filename outside the project root is still a code change ─────
+await scenario('a same-named record outside the cwd is not exempt', async () => {
+  const cwd = 'D:\\repo'
+  const adapter = new MockAdapter([
+    toolCallResponse('c1', 'write', { file_path: 'docs/经验教训.md' }),
+    textResponse('Wrote it.'),
+  ])
+  const ctx = await harness(adapter)
+  const runs = registerTools(ctx, { shellExit: 0 })
+  const agent = await ctx.agentLoop.create(
+    SessionId('e2e-6'),
+    { provider: 'mock', model: 'mock' },
+    { cwd },
+  )
+  await send(agent, 'write down what you learned')
+  await waitForIdle(ctx, agent)
+
+  // The negative control for the scenario above: the cwd resolves, but this path is
+  // below it, so it is a change to the tree and the guard must demand a shell.
+  assert.equal(runs.write, 1, 'the write actually executed')
+  assert.equal(ctx.sessionProjections.stateOf(agent.session, Guard.PROJECTION_KEY)?.mutated, true)
+  assert.equal(steerMessages(agent).length, 1, 'a nested record write is still steered')
 })
 
 process.stdout.write(`\ne2e-guard: ${failures.length === 0 ? `ALL PASS (${passed})` : `${failures.length} FAILURE(S)`}\n`)
