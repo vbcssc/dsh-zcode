@@ -122,14 +122,15 @@ export const SHELL_GATE = {
 export const DISABLED_TOOLS = ['tool-schedule']
 
 /**
- * The model-facing tool names each disabled row registers, as of the installed dsh.
+ * The model-facing tool names each disabled or forced-off row registers, as of the installed dsh.
  *
  * `verify-mount.mjs` proves the live preset's tool set equals standard's plus the
  * named subagents minus these names, so a row that stops registering (or starts
  * registering) a tool turns that gate red instead of silently changing the roster.
  */
 export const DISABLED_TOOL_NAMES = {
-  'tool-schedule': ['schedule_create', 'schedule_delete', 'schedule_list', 'schedule_update'],
+  'tool-schedule': ['schedule_create', 'schedule_edit', 'schedule_list', 'schedule_view'],
+  'tool-plugin-manager': ['plugin_manager'],
 }
 
 /**
@@ -162,6 +163,48 @@ export function disableToolRows(plugins, ids = DISABLED_TOOLS) {
 }
 
 /**
+ * The rows this bundle pins off although standard leaves them conditionally mountable.
+ *
+ * Standard ships `tool-plugin-manager` as a `profileContext` test, so the
+ * `plugin_manager` tool mounts in every profile launch — including a curated mode. Its
+ * operations rewrite this profile's own composition, which no persona here asks for.
+ */
+export const FORCED_OFF_ROWS = ['tool-plugin-manager']
+
+/**
+ * Rewrite each {@link FORCED_OFF_ROWS} row's `disabled:` line to a literal `true`.
+ *
+ * {@link disableToolRows} adds a gate where standard has none; this replaces one that is
+ * already there. A row without a `disabled:` line throws, because the rewrite would
+ * otherwise leave the conditional gate in place and pass silently.
+ * @param plugins - the shipped child list.
+ * @param ids - row ids to force off; defaults to {@link FORCED_OFF_ROWS}.
+ * @returns the patched list and the exact before/after lines, for the proof step.
+ * @throws when a row is missing or carries no `disabled:` line.
+ */
+export function forceOffRows(plugins, ids = FORCED_OFF_ROWS) {
+  const substitutions = []
+  let patched = plugins
+  for (const id of ids) {
+    const row = patched.match(new RegExp(`^ {10}- id: ${id}\\n {12}name: [^\\n]*\\n`, 'm'))?.[0]
+    if (row === undefined) {
+      throw new Error(`standard child row \`${id}\` not found in its id/name form`)
+    }
+    const at = patched.indexOf(row) + row.length
+    const gate = patched.slice(at).match(/^ {12}disabled: ([^\n]*)\n/)
+    if (gate === null) {
+      throw new Error(`standard child row \`${id}\` carries no disabled gate to rewrite`)
+    }
+    if (gate[1] === 'true') continue
+    const next = '            disabled: true\n'
+    patched = patched.slice(0, at) + next + patched.slice(at + gate[0].length)
+    const rewritten = patched.match(new RegExp(`^ {10}- id: ${id}\\n {12}name: [^\\n]*\\n {12}disabled: true\\n`, 'm'))
+    if (rewritten === null) throw new Error(`rewriting \`${id}\` did not land on its own row`)
+    substitutions.push({ original: gate[0], patched: next })
+  }
+  return { patched, substitutions }
+}
+/**
  * Replace the two shell rows' `disabled:` lines with {@link SHELL_GATE}'s values.
  * @param plugins - the shipped child list.
  * @returns the patched list and the exact before/after lines, for the proof step.
@@ -180,6 +223,57 @@ export function invertShellGating(plugins) {
     substitutions.push({ original, patched })
   }
   return { patched: current, substitutions }
+}
+
+/**
+ * Instruction files this mode loads beyond shipped standard's `AGENTS.md`/`CLAUDE.md`.
+ *
+ * The released 0.2.1 `agent-instructions` has no case-insensitive matching — it stats
+ * each candidate under exactly the spelling it is given — so a repository README lands
+ * in context only when named here. Only the all-caps spelling is listed: `readme.md`
+ * and `ReadMe.md` therefore stay unloaded by design.
+ *
+ * The key REPLACES the default candidate list rather than extending it, so the shipped
+ * pair must be restated; dropping them would silently stop `AGENTS.md` loading.
+ */
+export const EXTRA_INSTRUCTION_CANDIDATES = ['AGENTS.md', 'CLAUDE.md', 'README.md']
+
+/**
+ * Rewrite the `agent-instructions` row's candidate list.
+ *
+ * The row carries no `instructionFileCandidates` in shipped standard, so the list is
+ * inserted under `maxBytes`; a source preset that already names it has its line
+ * replaced instead, which keeps the transform total over both layouts.
+ * @param plugins - the shipped child list.
+ * @returns the patched list and the exact inserted/replaced lines, for the proof step.
+ * @throws when the row or its `maxBytes` anchor is missing, or the rewrite touches
+ *   bytes outside the candidate line.
+ */
+export function addInstructionCandidates(plugins, candidates = EXTRA_INSTRUCTION_CANDIDATES) {
+  const start = plugins.search(/^ {10}- id: agent-instructions$/m)
+  if (start === -1) throw new Error('standard child row `agent-instructions` not found')
+  // The row spans to the next sibling at the same indent; `config:` and its keys sit
+  // deeper, so a shallower-indent match must end the slice.
+  const rows = [...plugins.matchAll(/^ {10}- id: \S+$/gm)].map(match => match.index)
+  const end = rows.find(index => index > start) ?? plugins.length
+  const row = plugins.slice(start, end)
+  const anchor = row.match(/^ {14}maxBytes: [^\n]*$/m)?.[0]
+  if (anchor === undefined) throw new Error('`agent-instructions` row has no `maxBytes` line to anchor at')
+  const indent = ' '.repeat(14)
+  const rendered = candidates.map(candidate => `${indent}  - '${candidate}'`)
+  const existing = row.match(/^ {14}instructionFileCandidates:\n(?: {16}- [^\n]*\n)*/m)?.[0]
+    ?? row.match(/^ {14}instructionFileCandidates: [^\n]*$/m)?.[0]
+  const replacement = `${indent}instructionFileCandidates:\n${rendered.join('\n')}`
+  const patched = existing === undefined
+    ? plugins.replace(anchor, `${anchor}\n${replacement}`)
+    : plugins.replace(`${existing}`, replacement)
+  const expected = existing === undefined
+    ? plugins.length + replacement.length + 1
+    : plugins.length - existing.length + replacement.length
+  if (patched.length !== expected) {
+    throw new Error('instruction candidate rewrite touched bytes outside its config lines')
+  }
+  return { patched, replacement }
 }
 
 /**
@@ -285,8 +379,13 @@ export function render({ plugins, persona, delegationRows = [], topRows = [], so
   const { patched: withoutSuffix, removed: suffixLine } = dropPersonaSuffix(plugins)
   const { patched: source } = dropRetiredSubagentKeys(withoutSuffix)
   const { patched: withDisabledTools } = disableToolRows(source)
-  const { patched: swapped, block } = swapPersonaPrefix(withDisabledTools, persona)
-  if (swapped.replace(block, withDisabledTools.match(/^(\s+)prefix: (.*)$/m)[0]) !== withDisabledTools) {
+  const { patched: withForcedOff, substitutions: forcedOff } = forceOffRows(withDisabledTools)
+  const forcedDelta = forcedOff.reduce((n, s) => n + s.patched.length - s.original.length, 0)
+  if (withForcedOff.length - withDisabledTools.length !== forcedDelta) {
+    throw new Error('forced-off substitution changed the list length outside the gated lines')
+  }
+  const { patched: swapped, block } = swapPersonaPrefix(withForcedOff, persona)
+  if (swapped.replace(block, withForcedOff.match(/^(\s+)prefix: (.*)$/m)[0]) !== withForcedOff) {
     throw new Error('persona substitution touched bytes outside the prefix line')
   }
   const { patched: withShell, substitutions } = invertShellGating(swapped)
@@ -295,8 +394,12 @@ export function render({ plugins, persona, delegationRows = [], topRows = [], so
   if (folded !== swapped) {
     throw new Error('shell gate substitution touched bytes outside the disabled lines')
   }
-  const { patched: withDelegation, inserted } = insertDelegationRows(withShell, delegationRows)
-  if (inserted.length > 0 && withDelegation.replace(inserted, '') !== withShell) {
+  const { patched: withCandidates, replacement } = addInstructionCandidates(withShell)
+  if (!withCandidates.includes(replacement)) {
+    throw new Error('instruction candidate rewrite did not land in the rendered list')
+  }
+  const { patched: withDelegation, inserted } = insertDelegationRows(withCandidates, delegationRows)
+  if (inserted.length > 0 && withDelegation.replace(inserted, '') !== withCandidates) {
     throw new Error('delegation insertion touched bytes outside the inserted rows')
   }
   const { patched, appended } = appendTopRows(withDelegation, topRows)
@@ -304,7 +407,8 @@ export function render({ plugins, persona, delegationRows = [], topRows = [], so
     throw new Error('top-level append touched bytes outside the appended rows')
   }
   const countJs = text => (text.match(/!!js/g) || []).length
-  const removedJs = substitutions.reduce((sum, s) => sum + countJs(s.original) - countJs(s.patched), 0)
+  const removedJs = [...substitutions, ...forcedOff]
+    .reduce((sum, s) => sum + countJs(s.original) - countJs(s.patched), 0)
   const expectedTags = countJs(source) - removedJs + countJs(delegationRows.join('\n')) + countJs(topRows.join('\n'))
   if (countJs(withDelegation) !== expectedTags) {
     throw new Error(`loader tag count changed: expected ${expectedTags} (standard's ${countJs(source)} plus this bundle's rows), found ${countJs(withDelegation)}`)
@@ -325,6 +429,7 @@ export function render({ plugins, persona, delegationRows = [], topRows = [], so
     '# `prefix:` line carries the persona text, the two shell `disabled:` gates are',
     '# inverted (bash mounted on every platform, pwsh on none — see SHELL_GATE), the',
     `# ${DISABLED_TOOLS.join(', ')} is disabled (see DISABLED_TOOLS),`,
+    `# ${FORCED_OFF_ROWS.join(', ')} is forced off against standard's conditional gate (see FORCED_OFF_ROWS),`,
     '# the named subagent rows are inserted inside',
     '# the delegation group, and this bundle\'s own plugin rows are appended at the end.',
     '# The bundle-patch format offers no inheritance and no deep merge, so the whole list',

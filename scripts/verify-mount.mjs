@@ -30,9 +30,10 @@
  *      is what forces this bundle to state each subagent's purpose in the persona instead;
  *   6. with no session attached, the repository provider contributes nothing rather than
  *      throwing (its content against a real working directory is `unit-situation.mjs`);
- *   7. declared peer versions are satisfied by the installation — a mismatch silently
- *      drops the WHOLE bundle into `skippedBundles`, so the preset disappears with one
- *      stderr line and no error.
+ *   7. every declared peer is both present in the installation and satisfied by its
+ *      version — a mismatch silently drops the WHOLE bundle into `skippedBundles`, so
+ *      the preset disappears with one stderr line and no error. The two are reported
+ *      separately because "not installed here" and "wrong version" are different fixes.
  *
  * Set `ZCODE_RECORD_ROSTER=1` to write `scripts/roster.standard.json` (the live
  * standard tool names) after the checks pass; that file is what `layers.mjs` validates
@@ -41,7 +42,7 @@
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import {
   assertDetached, bootProfile, copyTree, discoverInstallAnchor, loadLauncher, nativeLoaderProblem,
@@ -49,7 +50,7 @@ import {
 } from './lib/real-channel.mjs'
 
 import { personaSource } from './layers.mjs'
-import { DISABLED_TOOLS, DISABLED_TOOL_NAMES } from './make-preset.mjs'
+import { DISABLED_TOOLS, FORCED_OFF_ROWS, DISABLED_TOOL_NAMES } from './make-preset.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const SCRATCH = join(ROOT, 'scripts', '.verify-home')
@@ -61,6 +62,34 @@ const ROSTER_FILE = join(ROOT, 'scripts', 'roster.standard.json')
 const SUBAGENT_TOOLS = ['subagent_explore', 'subagent_general']
 /** The guard's host-only projection key; registering it proves the row activated. */
 const GUARD_KEY = 'zcodeVerification'
+
+/**
+ * Load a CommonJS dependency the way the installation itself would resolve it.
+ *
+ * Anchored on the installation's own `package.json` (the same trick `loadLauncher`
+ * uses), so this gate needs no devDependencies and the module actually loaded is the
+ * one the runtime the gate boots would use. `import()` of the resolved path, not bare
+ * `require()`, keeps ESM/CJS interop out of the picture: `semver` is plain CommonJS,
+ * so its exports land on `default`.
+ * @param anchor - the installation's `package.json`.
+ * @param name - the package to load.
+ * @returns its exports.
+ */
+async function loadInstalledDependency(anchor, name) {
+  const { createRequire } = await import('node:module')
+  const fromAnchor = createRequire(anchor)
+  let entry
+  try {
+    entry = fromAnchor.resolve(name)
+  } catch (error) {
+    throw new Error(
+      `cannot resolve ${name} from the dsh installation at ${anchor} `
+      + `(${error.code ?? error.message}); the peer parity check needs it`,
+    )
+  }
+  const loaded = await import(pathToFileURL(entry).href)
+  return loaded.default ?? loaded
+}
 
 const failures = []
 const check = (name, ok, detail = '') => {
@@ -253,7 +282,7 @@ async function runVerify(anchor) {
   // expressed as tool names rather than row ids.
   const expectedRemoved = [
     ...(isWin32 ? ['pwsh'] : []),
-    ...DISABLED_TOOLS.flatMap(id => DISABLED_TOOL_NAMES[id] ?? []),
+    ...[DISABLED_TOOLS, FORCED_OFF_ROWS].flat().flatMap(id => DISABLED_TOOL_NAMES[id] ?? []),
   ]
   check('tool set is standard\'s plus the named subagents, with the shell gates inverted and the declared rows disabled',
     added.slice().sort().join(',') === expectedAdded.slice().sort().join(',')
@@ -333,7 +362,9 @@ async function runVerify(anchor) {
   const secChanged = [...zcodeByName.entries()].filter(([name, chars]) => stdByName.has(name) && stdByName.get(name) !== chars)
   const namedSections = SUBAGENT_TOOLS.map(tool => `tool:${tool}`)
   const wantedAdded = [...namedSections, ...(isWin32 ? ['tool:bash'] : [])].sort().join(',')
-  const wantedRemoved = isWin32 ? 'tool:pwsh' : ''
+  // Disabling a row also removes the prompt section it owned, so the schedule row's
+  // section leaves with it on every platform, next to the win32 shell swap.
+  const wantedRemoved = [isWin32 ? 'tool:pwsh' : undefined, 'tool:schedule'].filter(Boolean).sort().join(',')
   // `tool:subagent` widens to name the two added delegation tools; the per-subagent
   // sections exist but render empty because the shared sentence already names them.
   const wantedChanged = [PERSONA_ROW, 'tool:subagent'].sort().join(',')
@@ -399,47 +430,51 @@ async function runVerify(anchor) {
     repositoryEntry !== undefined && repositoryEntry.chars === 0,
     repositoryEntry === undefined ? 'context absent' : `${repositoryEntry.chars} chars`)
 
-  /**
-   * Whether an installed version satisfies a declared peer range.
-   *
-   * Only the three forms this bundle uses are accepted, and an unrecognised form
-   * fails rather than passing: the point of the check is that a mismatch silently
-   * drops the whole bundle, so a checker that waves through a range it cannot
-   * read defeats it.
-   * @param declared - the peer range from `package.json`.
-   * @param actual - the version the installation carries.
-   * @returns whether the installed version satisfies the declaration.
-   */
-  function satisfies(declared, actual) {
-    if (/^[\d.]+(?:-[0-9A-Za-z.]+)?$/.test(declared)) return declared === actual
-    const [major, minor, patch] = actual.split('-')[0].split('.').map(Number)
-    const tilde = declared.match(/^~(\d+)\.(\d+)\.(\d+)$/)
-    if (tilde !== null) {
-      return Number(tilde[1]) === major && Number(tilde[2]) === minor && Number(tilde[3]) <= patch
-    }
-    // Caret, as used for `zod`: same major, and at or above the declared floor.
-    const caret = declared.match(/^\^(\d+)\.(\d+)\.(\d+)$/)
-    if (caret !== null) {
-      return Number(caret[1]) === major
-        && (minor > Number(caret[2]) || (minor === Number(caret[2]) && patch >= Number(caret[3])))
-    }
-    return false
-  }
-
   // ── 6 · peer parity: a mismatch silently drops the whole bundle ───────────────────
-  const peers = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).peerDependencies
-  // The anchor is the installed dsh's own manifest: up one level is the `dsh` package
-  // directory, up two the store's `node_modules` that every peer sits in.
+  //
+  // A range is a RANGE. This check used to hand-roll a comparator that knew only
+  // exact strings, `~` and `^`, so the six `>=0.2.1-rc.2` peers returned false for
+  // every possible installation and the assertion could never pass — a red that
+  // said nothing about drift. And a version comparison over a hand-rolled grammar
+  // is a bug farm (prerelease ordering, `||`, ranges like `>=1 <2`), so the gate
+  // delegates to the same `semver` npm itself resolves ranges with, and fails
+  // loudly if that module cannot be loaded rather than silently passing.
+  const declaredPeers = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).peerDependencies
+  const semver = await loadInstalledDependency(anchor, 'semver')
+  // Where a peer's manifest may live, relative to the installation's own node_modules
+  // (the anchor is `<store>/@deepseek-ai/dsh/package.json`, so two levels up IS the
+  // store's `node_modules`). Two layouts coexist there in practice: hoisted at the
+  // top for `zod`, namespaced under `@deepseek-ai/` for the dsh packages. A lookup
+  // that tried only one of them reported missing peers that were installed all along.
   const storeRoot = resolve(dirname(anchor), '..', '..')
-  const drifted = Object.entries(peers).filter(([name, declared]) => {
-    const manifest = join(storeRoot, name, 'package.json')
-    if (!existsSync(manifest)) return true
-    return !satisfies(declared, JSON.parse(readFileSync(manifest, 'utf8')).version)
-  })
-  check('every declared peer is satisfied by the version the installation carries',
-    drifted.length === 0,
-    drifted.map(([name, declared]) => `${name} declares ${declared}`).join(', ')
-      || Object.entries(peers).map(([name, declared]) => `${name.split('/').pop()}@${declared}`).join(', '))
+  const manifestPath = name => {
+    for (const candidate of [join(storeRoot, name, 'package.json'), join(storeRoot, '@deepseek-ai', name, 'package.json')]) {
+      if (existsSync(candidate)) return candidate
+    }
+    return undefined
+  }
+  const missing = []
+  const drifted = []
+  for (const [name, declared] of Object.entries(declaredPeers)) {
+    const path = manifestPath(name)
+    if (path === undefined) {
+      missing.push(name)
+      continue
+    }
+    const installed = JSON.parse(readFileSync(path, 'utf8')).version
+    if (!semver.satisfies(installed, declared)) drifted.push(`${name}@${installed} vs declares ${declared}`)
+  }
+  // Missing and unsatisfied are reported apart: "not installed here" and "installed at
+  // the wrong version" call for different fixes, and merging them invites reading a
+  // layout miss as a version drift.
+  check('every declared peer is present in the installation', missing.length === 0,
+    missing.length === 0 ? `${Object.keys(declaredPeers).length} peers found under ${storeRoot}` : `not found: ${missing.join(', ')}`)
+  check('every declared peer range is satisfied by the installed version', drifted.length === 0 && missing.length === 0,
+    drifted.length === 0
+      ? (missing.length === 0
+        ? Object.entries(declaredPeers).map(([name, declared]) => `${name.split('/').pop()}@${declared}`).join(', ')
+        : 'not reached: peers missing above')
+      : drifted.join(', '))
 
   // ── optional: record the live standard roster for generation-time filter checks ───
   if (process.env.ZCODE_RECORD_ROSTER === '1' && failures.length === 0) {
