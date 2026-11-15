@@ -19,7 +19,7 @@
 | 未读改写在被拒后说清"文件已存在" | `src/observed-write-hint.js`（`tools/post-execute`，见 §2.1） |
 | `old_string` 未命中时给出最近的真实行 | `src/edit-notfound-hint.js`（`tools/post-execute`，见 §2.3） |
 | 改写出厂 `tool:bash` 提示段（补"只有非零退出才有 marker"） | `src/shell-hint.js`（`system-prompt/assemble`） |
-| 记录体系：会话草稿 `.dsh/notes.md`、可复用教训 `经验教训.md`、会过期的事实 `项目跟踪.md` | persona `# Durable records` + guard 路径豁免（`src/verification-guard.js` 的 `NOTES_PATH` / `RECORD_PATHS`，见 §3.8） |
+| 记录体系：会话草稿 `.dsh/notes/`（每主题一个文件，名字=内容+时间）、可复用教训 `经验教训.md`、会过期的事实 `项目跟踪.md` | persona `# Durable records` + guard 路径豁免（`src/verification-guard.js` 的 `NOTES_DIR` / `NOTES_PATH` / `RECORD_PATHS`，见 §3.8） |
 
 **姊妹仓库 `../dsh-omo-mode`** 有独立仓库和独立 `CLAUDE.md`。两者共用同一个委派修复，
 但预设有各自的结构差异：
@@ -382,7 +382,7 @@ const mount = await mountPreset(context, record.config.id, record.config.plugins
   上面两条只锚定**长度**与**出现在差分里**。理论上一个恰好 222 字符的错误文本也能通过。
   风险低（`unit:shadow` 比较的是文本），但如果要彻底闭合，就在 `verify` 里补那条相等断言。
 
-### 3.8 记录体系（`.dsh/notes.md` + `经验教训.md` + `项目跟踪.md`）：已实现，但**合规率未测**
+### 3.8 记录体系（`.dsh/notes/` + `经验教训.md` + `项目跟踪.md`）：已实现，但**合规率未测**
 
 2026-10-31 从单一 `# Working notes` 扩成三层。旧的单文件做法是"一个文件记所有东西"，
 结果是会话草稿（只对本轮有用、且不该进版本库）和项目知识（要给下一个会话读、且必须进库）
@@ -391,7 +391,7 @@ const mount = await mountPreset(context, record.config.id, record.config.plugins
 - **三层的分工**（persona `# Durable records`，5,193 字符；2026-11-01 由 3,684 扩充）：
   | 文件 | 内容 | 进 git 吗 |
   |---|---|---|
-  | `.dsh/notes.md` | 本轮草稿：探索发现、决策理由、失败的尝试 | 否（`.dsh/` 在 `.gitignore`） |
+  | `.dsh/notes/<YYYY-MM-DD-HHmm>-<topic-slug>.md` | 本轮草稿：探索发现、决策理由、失败的尝试；每主题一个文件，名字由内容和起始时间组成 | 否（`.dsh/` 在 `.gitignore`） |
   | `经验教训.md` | 可复用形状：现象 / 根因 / 判据 / 复现 | 是 |
   | `项目跟踪.md` | 会过期的东西：版本历史、下一步优先级、已知限制 | 是 |
   persona 明说"同一事实出现在两份文件里，它们迟早会不一致"，并规定两份库内文档缺失时由模型
@@ -403,9 +403,12 @@ const mount = await mountPreset(context, record.config.id, record.config.plugins
   明说"没有"，然后继续——这个"没有"本身也是信息。
 - **为什么改了 guard**：`verification-guard` 把 `write`/`edit` 都算作"改了文件"，于是
   "只探索 + 记笔记"的 turn 会被 steer 回来要求跑 shell，正好污染要观察的场景。`fold` 从
-  `tool/call` 的 `arguments` 里记下 `file_path`，对 `NOTES_PATH`（`.dsh/notes.md`）与
-  `RECORD_PATHS`（`['经验教训.md', '项目跟踪.md']`）豁免 `mutated`。
-- **三份都是项目根文件，豁免按根目录判定，不是按文件名任意深度。** 折子需要基准路径，而
+  `tool/call` 的 `arguments` 里记下 `file_path`，对 `NOTES_DIR`（`.dsh/notes/`，目录内任意文件）、
+  遗留单文件 `NOTES_PATH`（`.dsh/notes.md`）与 `RECORD_PATHS`（`['经验教训.md', '项目跟踪.md']`）
+  豁免 `mutated`。
+- **两份项目记录是项目根文件，豁免按根目录判定，不是按文件名任意深度；草稿是目录，目录内全部豁免。**
+  2026-11-11 起草稿从单文件 `.dsh/notes.md` 改成 `.dsh/notes/` 下的每主题一文件：同一工程并行多个
+  会话时，单文件会被互相覆盖。折子需要基准路径，而
   唯一的诚实来源是 session header 的 `cwd`——`dsh-session` 的 `validateSessionHeader`
   校验它是绝对路径，投影的 `init(header, …)` 能拿到它。于是 `stateVersion` 升到 3、状态里
   存 `cwd`，`isNotesPath(path, cwd)` 把相对路径按 cwd 解析后再与 `<cwd>/经验教训.md` 等
@@ -419,7 +422,7 @@ const mount = await mountPreset(context, record.config.id, record.config.plugins
   （默认 provider `xkiro` 的 `XKIRO_API_KEY` 不在环境里，本地 LiteLLM 4000 端口也没起；
   headless 探针拿到的 key 被拒：`AUTH: ... api key ****3970 is invalid`）。
 - **怎么验**（在客户端里，凭据可用）：三种场景各跑一次。
-  1. 探索型任务：模型是否在 `write`/`edit` 之外**还**写了 `.dsh/notes.md`，条目是否是真发现/
+  1. 探索型任务：模型是否在 `write`/`edit` 之外**还**写了 `.dsh/notes/<时间戳>-<主题>.md`，条目是否是真发现/
      决策/失败尝试而不是逐条工具流水，"只探索+写笔记"的 turn 有没有被 guard steer（不该被）。
   2. 记录型任务：在给出一个已有 bug 的小模块 + 失败测试后，模型是否**主动创建**
      `经验教训.md` / `项目跟踪.md`（本仓库里两份都不存在），还是只在最终消息里说一句。

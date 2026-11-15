@@ -9,8 +9,9 @@ scripts/.verify-home
 scripts/.tmp-sections.mjs
 scripts/.tmp-*.mjs
 
-# 模型按 persona 的「Working notes」一节写的工作笔记，属会话产物，不进版本库
-.zcode/
+# 模型按 persona 的「Durable records」一节写的会话草稿，属会话产物，不进版本库。
+# 注意：这里的 .dsh/ 是**仓库根**的目录，与用户数据根 ~/.dsh 无关；宿主不读项目根的 .dsh/。
+.dsh/
 
 # 版本切换/试验时留的本地备份，不是源码
 *.bak-*

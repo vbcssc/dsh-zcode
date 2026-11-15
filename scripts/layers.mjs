@@ -54,10 +54,16 @@ export function topRows() {
     "            name: 'dsh-zcode-mode/subagent-return-guidance'",
     '          - id: zcode-read-dedup',
     "            name: 'dsh-zcode-mode/read-dedup'",
+    '          - id: zcode-observed-write-hint',
+    "            name: 'dsh-zcode-mode/observed-write-hint'",
+    '          - id: zcode-edit-notfound-hint',
+    "            name: 'dsh-zcode-mode/edit-notfound-hint'",
     '          - id: zcode-shell-hint',
     "            name: 'dsh-zcode-mode/shell-hint'",
     '          - id: zcode-verification-guard',
     "            name: 'dsh-zcode-mode/verification-guard'",
+    '          - id: zcode-record-nudge',
+    "            name: 'dsh-zcode-mode/record-nudge'",
   ]
 }
 

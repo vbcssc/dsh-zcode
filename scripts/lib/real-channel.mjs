@@ -391,7 +391,12 @@ export async function readPresetLive(ctx, preset) {
     const schemas = ctx.get('tools').schemas(handle.agent)
     const assembly = await ctx.get('systemPrompt').assemble({ agent: handle.agent, scope: handle.agent })
     return {
+      // `schemas()` is the raw registry projection. Since 0.2.2 it does NOT show the
+      // PTC transport, which lives on the selected executor rather than in the
+      // registry — so a PTC scope must be judged on `offeredTools` below, which is
+      // what assembly actually hands the model.
       tools: schemas.map(schema => schema.name).sort(),
+      offeredTools: (assembly.tools ?? []).map(schema => schema.name).sort(),
       subagents: schemas
         .filter(schema => schema.name.startsWith('subagent_'))
         .map(schema => ({ name: schema.name, chars: schema.description.length, description: schema.description })),

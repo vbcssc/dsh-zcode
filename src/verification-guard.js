@@ -59,23 +59,114 @@ export const inject = ['sessionProjections']
 export const MUTATING_TOOLS = new Set(['write', 'edit', 'str_replace_editor'])
 
 /**
- * The working-notes file the persona asks the model to maintain. Writes to it are the
- * model keeping a record, not the turn changing the code under test, so they must not
- * demand a verification command: otherwise every exploration-plus-note turn is steered
- * back to run a shell command, which is exactly the turn shape the notes feature wants
- * to observe. The comparison is suffix-based on the normalized path so an absolute path
- * or a Windows path with backslashes matches the same file.
+ * The files the persona asks the model to maintain as records rather than as the code
+ * under test. Writing them is bookkeeping, so it must not demand a verification
+ * command: otherwise every exploration-plus-record turn is steered back to run a shell
+ * command, which is exactly the turn shape the records feature wants to observe.
+ *
+ * Two kinds, both relative to the session's working directory:
+ *   - `.dsh/notes/` holds this session's scratchpad, one file per topic named
+ *     `<timestamp>-<topic-slug>.md`, written continuously and ignored by git (it is
+ *     session output, not a deliverable). The directory is shared by concurrent
+ *     sessions, so any file inside it is exempt, not just one known name;
+ *   - `经验教训.md` and `项目跟踪.md` are project-root documents the user reads and
+ *     commits, written when something is worth keeping beyond this session.
+ * Both kinds are exempt for the same reason, so one predicate covers them.
  */
-export const NOTES_PATH = '.zcode/notes.md'
+export const NOTES_DIR = '.dsh/notes'
+
+/** The single scratchpad file earlier personas named; still exempt so a session that
+ * started before the rename can keep writing it. */
+export const NOTES_PATH = '.dsh/notes.md'
+
+/** Project-root records that are also exempt from the mutation rule. */
+export const RECORD_PATHS = ['经验教训.md', '项目跟踪.md']
 
 /**
- * Whether a tool argument path is the working-notes file.
- * @param {unknown} path the `file_path` a `write`/`edit` call targeted
- * @returns {boolean} true when it is the notes file
+ * Normalize a path string for comparison: backslashes to forward slashes, collapsed
+ * repeated separators, and no trailing separator.
+ *
+ * Collapsing matters on Windows, where `D:\\repo\\经验教训.md` and `D:\repo\经验教训.md`
+ * name the same file; leaving the doubled separator in would make the comparison
+ * disagree with the filesystem.
+ * @param {string} path the raw path
+ * @returns {string} the normalized path
  */
-export function isNotesPath(path) {
-  if (typeof path !== 'string') return false
-  return /(^|\/)\.zcode\/notes\.md$/.test(path.replace(/\\/g, '/'))
+function normalizePath(path) {
+  return path.replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/\/+$/, '')
+}
+
+/**
+ * Compare two paths for equality after normalizing separators and case.
+ *
+ * Case folding is Windows' rule, not a general one, but this guard runs against a
+ * `file_path` the model typed on a host whose filesystem may be case-insensitive; the
+ * cost of being wrong the other way (a record write on `D:\Repo\经验教训.md` counted as
+ * a code change) is a spurious steer, so the lenient direction is the safe one.
+ * @param {string} a one normalized path
+ * @param {string} b another normalized path
+ * @returns {boolean} true when they name the same path
+ */
+function samePath(a, b) {
+  return a.toLowerCase() === b.toLowerCase()
+}
+
+/**
+ * Join a session working directory and a relative path, both with `/` separators.
+ * @param {string} base the absolute session cwd, normalized
+ * @param {string} rest the relative path, normalized
+ * @returns {string} the joined path without duplicate separators
+ */
+function joinPath(base, rest) {
+  return normalizePath(`${base}/${rest}`)
+}
+
+/**
+ * Whether a tool argument path is one of the record files the persona names.
+ *
+ * Everything here is anchored at the project root, which is the session working directory:
+ * `.dsh/notes/` holds the scratchpad files, `经验教训.md` and `项目跟踪.md` are the records.
+ *
+ * Both spellings are accepted, because the model may pass either: a path relative to the
+ * session working directory (`经验教训.md`) or an absolute one
+ * (`D:\repo\经验教训.md`). A relative path is resolved against the session cwd, which the
+ * fold takes from the session header — `dsh-session` validates that header's `cwd` as an
+ * absolute path (`validateSessionHeader`), so it is a trustworthy anchor. With no cwd in
+ * the state there is nothing to resolve against, so only the relative form can match.
+ *
+ * The records are root-only, not any-depth. A loose suffix match would silently exempt a
+ * real code file named `经验教训.md` wherever it lives, so a nested `docs/经验教训.md` still
+ * counts as a change to the tree and still demands verification. The scratchpad is the
+ * opposite case by design: the persona names the directory, not the file, so everything
+ * below `.dsh/notes/` is session output.
+ * @param {unknown} path the `file_path` a `write`/`edit` call targeted
+ * @param {unknown} [cwd] the session working directory, when the fold knows it
+ * @returns {boolean} true when it is the scratchpad or a project-root record
+ */
+export function isNotesPath(path, cwd) {
+  if (typeof path !== 'string' || path === '') return false
+  const target = normalizePath(path)
+  const base = typeof cwd === 'string' && cwd !== '' ? normalizePath(cwd) : undefined
+  const isAbsolutePath = target.startsWith('/') || /^[A-Za-z]:\//.test(target)
+  /** The exempt files, spelled relative to the cwd. */
+  const exempt = [NOTES_PATH, ...RECORD_PATHS]
+  /** Whether a cwd-relative path sits inside the scratchpad directory. */
+  const insideNotes = (relative) => relative.toLowerCase().startsWith(NOTES_DIR.toLowerCase() + '/')
+  // A relative path needs a base to resolve against; the absolute ones do not.
+  const absolute = isAbsolutePath
+    ? target
+    : base === undefined ? undefined : joinPath(base, target)
+  if (absolute === undefined) {
+    // No cwd and no drive/leading slash: compare the relative form directly. The
+    // scratchpad and the records are all cwd-relative by definition.
+    return exempt.some(name => samePath(target, name)) || insideNotes(target)
+  }
+  // With a base, resolve both sides: `../other/经验教训.md` normalizes above the cwd and
+  // must not match, and the root spelling must.
+  const root = base ?? ''
+  if (exempt.some(name => samePath(absolute, joinPath(root, name)))) return true
+  const notesRoot = joinPath(root, NOTES_DIR)
+  return absolute.toLowerCase().startsWith(notesRoot.toLowerCase() + '/')
 }
 
 /**
@@ -137,11 +228,24 @@ export const Config = z.object({
  * @property {number} continuations how many times this guard forced continuation this turn
  * @property {Record<string, string>} calls unresolved `callId` → tool name
  * @property {Record<string, string>} paths unresolved mutating `callId` → target path
+ * @property {string} [cwd] the session working directory, from the session header
  */
 
-/** @returns {GuardState} the empty state. */
-export function emptyState() {
-  return { turn: -1, mutated: false, verified: false, failures: [], continuations: 0, calls: {}, paths: {} }
+/**
+ * @param {string} [cwd] the session working directory, when known
+ * @returns {GuardState} the empty state
+ */
+export function emptyState(cwd) {
+  return {
+    turn: -1,
+    mutated: false,
+    verified: false,
+    failures: [],
+    continuations: 0,
+    calls: {},
+    paths: {},
+    ...cwd === undefined || cwd === '' ? {} : { cwd },
+  }
 }
 
 /**
@@ -162,11 +266,22 @@ export function textOf(content) {
  * carries no exit marker at all (a background start, a promotion, an aborted
  * call, or an infrastructure error).
  *
- * `tool-bash`'s renderer pushes `[exit code: N]` only for a non-zero exit
- * (`packages/shell/tool-bash/src/render.ts`: the marker is inside the
- * `else if (result.exitCode !== 0)` branch), and pushes nothing for exit 0. So
- * an absent marker on a non-error result means zero. The result is `undefined`
- * only when some other marker proves the call did not complete a normal run.
+ * Three renderers produce three different shapes, and this machine runs the
+ * second one — which the original version of this function did not recognise:
+ *
+ *   1. dsh `tool-bash` (`packages/shell/tool-bash/src/render.ts`): a bare
+ *      `[exit code: N]`, emitted only inside the `result.exitCode !== 0` branch.
+ *   2. the local git-bash executor: `--- stdout ---` / `--- stderr ---` /
+ *      `exit=N` on its own last line.
+ *   3. a real web-profile run, measured 2026-11-01: a `[stderr]` block with a
+ *      traceback under it, and no exit marker anywhere.
+ *
+ * Shapes 2 and 3 used to fall through to `return 0`, and 0 is the value that
+ * means "verified" — so on this machine a FAILING test suite marked the turn as
+ * verified and the guard never fired. That is the exact direction of error the
+ * guard exists to prevent, which is why the shapes are now recognised rather
+ * than assumed. A `stderr` block is treated as non-zero: no exit-0 renderer
+ * prints one.
  * @param {string} text the model-facing result text
  * @returns {number | undefined} the exit code, or undefined when the call did
  *   not complete a normal foreground run
@@ -178,6 +293,14 @@ export function exitCodeOf(text) {
     || /\[killed by signal: /.test(text) || /^started background job /m.test(text)) {
     return undefined
   }
+  const gitBash = /(?:^|\n)exit=(-?\d+)\s*$/.exec(text.trimEnd())
+  if (gitBash !== null) return Number(gitBash[1])
+  if (/(?:^|\n)\[stderr\]/.test(text) || /(?:^|\n)--- stderr ---/.test(text)) return 1
+  // A piped run (`cmd 2>&1 | tail -60`) folds stderr into stdout, so nothing is labelled and
+  // no marker is rendered — only the traceback survives. Reading that as exit 0 made every
+  // real failure count as a verification, which is the one direction this guard must never
+  // get wrong. A traceback header or a `SomethingError:` line belongs to a failing run only.
+  if (/(?:^|\n)\s*(?:Traceback \(most recent call last\):|AssertionError\b|FAILED\b|FAILURES?\b|✖\b|panic: )|(?:^|\n)\s*[A-Za-z_][\w.]*(?:Error|Exception): /.test(text)) return 1
   return 0
 }
 
@@ -206,7 +329,8 @@ export function fold(state, event) {
       const turn = event.data.turn
       // Every turn starts from zero facts. Keeping `continuations` would let the
       // cap leak across turns; resetting the whole state is the safe direction.
-      return state.turn === turn ? state : { ...emptyState(), turn }
+      // The cwd is a property of the session, not of the turn, so it survives.
+      return state.turn === turn ? state : { ...emptyState(state.cwd), turn }
     }
     case 'user/message': {
       // The guard's own steering message is the only record that a forced
@@ -241,10 +365,10 @@ export function fold(state, event) {
       const isError = message.isError === true
       if (MUTATING_TOOLS.has(toolName)) {
         // A failed edit changed nothing; only a success marks the turn as mutating.
-        // A write to the notes file is bookkeeping, not a change to the code under
-        // test, so it is excluded too — the point of the notes is to be written
+        // A write to one of the record files is bookkeeping, not a change to the code
+        // under test, so it is excluded too — the point of the records is to be written
         // during exploration, where there is nothing to verify.
-        if (isError || isNotesPath(targetPath)) return { ...state, calls, paths }
+        if (isError || isNotesPath(targetPath, state.cwd)) return { ...state, calls, paths }
         return { ...state, calls, paths, mutated: true }
       }
       if (!SHELL_TOOLS.has(toolName)) return { ...state, calls, paths }
@@ -319,10 +443,11 @@ export function apply(ctx, config) {
 
   ctx.sessionProjections.register({
     key: PROJECTION_KEY,
-    // 2 adds `paths` (mutating call → target path) for the working-notes exemption.
-    // A version bump makes `restore` discard older cache rows and refold from events,
-    // which is why the schema can require the new field.
-    stateVersion: 2,
+    // 3 adds `cwd`, so the record-file exemption can tell a project-root `经验教训.md`
+    // from a nested `docs/经验教训.md`. A version bump makes `restore` discard older
+    // cache rows and refold from events, which is why the schema can require it.
+    // Versions 2 added `paths` (mutating call → target path) for the same feature.
+    stateVersion: 3,
     stateSchema: zod.object({
       turn: zod.number(),
       mutated: zod.boolean(),
@@ -331,8 +456,14 @@ export function apply(ctx, config) {
       continuations: zod.number(),
       calls: zod.record(zod.string(), zod.string()),
       paths: zod.record(zod.string(), zod.string()),
+      // The header's cwd is validated as an absolute path by `dsh-session`
+      // (`validateSessionHeader`), so it is the one trustworthy anchor for
+      // resolving a relative `file_path`. Optional: a session opened without a
+      // working directory simply cannot resolve relative forms.
+      cwd: zod.string().optional(),
     }),
-    init: () => emptyState(),
+    // `init` receives the session header, which is where the cwd lives.
+    init: header => emptyState(typeof header?.cwd === 'string' ? header.cwd : undefined),
     apply: fold,
   })
 

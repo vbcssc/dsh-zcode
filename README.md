@@ -13,7 +13,7 @@ dsh 出厂的模型可见提示词只有约 3 行身份加每条工具一句描�
 | 委派后立即收尾的**结果文本指引** | `tools/post-execute` 的 `accept` 替换 `content` | 是，`src/subagent-return-guidance.js` |
 | 重复读同一文件折叠成 stub、成功写标注「状态已是最新」 | 同上；并用 `session/event` 的 `compaction/end`、`compaction/prune` 让记录失效 | 是，`src/read-dedup.js` |
 | 「改了文件必须有成功验证」的**硬校验** | `sessionProjections` 的持久化折叠 + `agent/turn-stopping` 上的 `agent.steer()` | 是，`src/verification-guard.js` |
-| 分层记录：会话草稿 `.dsh/notes.md`、可复用教训 `经验教训.md`、会过期的事实 `项目跟踪.md`；三份都在项目根，遇阻先查后两份 | persona `# Durable records`；`verification-guard` 按 session header 的 `cwd` 判定项目根，对这三份文档豁免「改文件必须验证」 | 是（仅在 guard 侧，`NOTES_PATH` / `RECORD_PATHS`） |
+| 分层记录：会话草稿 `.dsh/notes/`（每主题一个文件，名字由内容+时间组成）、可复用教训 `经验教训.md`、会过期的事实 `项目跟踪.md`；两份项目记录在项目根，遇阻先查后两份 | persona `# Durable records`；`verification-guard` 按 session header 的 `cwd` 判定项目根，对草稿目录与两份记录豁免「改文件必须验证」 | 是（仅在 guard 侧，`NOTES_DIR` / `NOTES_PATH` / `RECORD_PATHS`） |
 | 「同一个失败出现第二次」时主动说出来，不等模型自己意识到 | `sessionProjections` 折叠 + **`agent/pre-step`** 的 waterfall 追加一条 user message（不是 `steer`，那个在工具执行期间会被吞掉） | 是，`src/record-nudge.js` |
 
 模式 id 是 `zcode`，菜单名 **「ZCode 模式」**，`order: 6`。
@@ -65,7 +65,7 @@ preset 行会让整个 zcode 预设不可获取，已从本 bundle 移除。需�
 `tool:bash` 段 222 字符（前 92 是出厂句，后 130 是本包 `src/shell-hint.js` 追加的修正），
 可见工具 30 个（2026-11-09 在 0.2.2-rc.1 上复测：standard 33 个、整段 5,915 字符；0.2.2 给
 standard 加了 `plugin_manager` 与 `tool:schedule` 段，本包把前者按 `FORCED_OFF_ROWS` 关掉）。persona 源文件是 21,143 字符（2026-11-01 扩充记录规则后；此前 19,605），
-装配时尾部换行被 strip 掉一个。这份 persona 含 `# Durable records` 一节（约 5,200 字符），要求模型分三层记录：本轮草稿写 `.dsh/notes.md`，
+装配时尾部换行被 strip 掉一个。这份 persona 含 `# Durable records` 一节（约 6,100 字符），要求模型分三层记录：本轮草稿写 `.dsh/notes/`（每主题一个文件，文件名 `<YYYY-MM-DD-HHmm>-<topic-slug>.md`，多会话共用一个目录时不会互相覆盖），
 可复用的形状写仓库根的 `经验教训.md`，会过期的版本/优先级/已知限制写 `项目跟踪.md`；遇阻时
 先读后两份。`verification-guard` 对这三份文档豁免"改文件必须验证"的规则，判定基准是 session
 header 里的 `cwd`——所以项目根之外的 `docs/经验教训.md` **不**豁免，它仍然是代码树的一部分。

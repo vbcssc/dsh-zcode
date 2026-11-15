@@ -22,11 +22,11 @@
  */
 
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import {
-  PERSONA_FILE, PRESET_PATH, ROOT, DISABLED_TOOLS, render, standardPlugins, standardSource,
+  PERSONA_FILE, PRESET_PATH, ROOT, DISABLED_TOOLS, FORCED_OFF_ROWS, render, standardPlugins, standardSource,
 } from './make-preset.mjs'
 import {
   delegationRows as layerDelegationRows, topRows as layerTopRows, SUBAGENT_PERSONAS,
@@ -168,6 +168,13 @@ check('the preset disables exactly the shipped rows it declares',
   DISABLED_TOOLS.every(id => gateAfter(committed, id) === 'true'),
   DISABLED_TOOLS.map(id => `${id}: ${gateAfter(committed, id) ?? 'row not found'}`).join(', ')
     || 'no disabled tools declared')
+// Standard leaves `tool-plugin-manager` mountable wherever a `profileContext` exists,
+// which is every profile launch. This bundle pins it off instead of rewriting the row by
+// hand, so the gate has to read `true` in the committed patch like the rows above.
+check('the preset forces off the rows standard only gates conditionally',
+  FORCED_OFF_ROWS.every(id => gateAfter(committed, id) === 'true'),
+  FORCED_OFF_ROWS.map(id => `${id}: ${gateAfter(committed, id) ?? 'row not found'}`).join(', ')
+    || 'no forced-off rows declared')
 
 // The delegation-result guidance is a plugin row, not persona text: ZCode's own Agent
 // tool appends "end your response" to its async result (`tool/handlers/agent.ts`), and a
@@ -402,27 +409,121 @@ check('persona gives the git commit procedure: inspect first, stage by name, a f
     && /why the change was made/.test(gitSection),
   gitSection === '' ? 'git section absent' : `git section ${gitSection.length} chars`)
 
-// The working-notes section is an experiment: the model is asked to keep a durable
-// record while it explores and codes. Three things make it more than a wish to "write
-// things down": a fixed path the guard can exempt, a trigger (a finding, a decision, a
-// failed approach — not every tool call), and a boundary against the existing todo tool
-// so the two do not collapse into each other. The path is also asserted against the
-// guard's own constant, because a mismatch there silently makes every notes write look
-// like a code change and steer the turn.
-const notesSection = persona.match(/^# Working notes$\n([\s\S]*?)(?=^# )/m)?.[1] ?? ''
-check('persona tells the model to keep working notes at .zcode/notes.md',
-  /`?\.zcode\/notes\.md`?/.test(notesSection)
-    && /survives compaction/.test(notesSection)
-    && /finding from exploring/.test(notesSection)
-    && /decision with its reason/.test(notesSection)
-    && /Do not log every tool call/.test(notesSection)
-    && /not a task list/.test(notesSection)
-    && /`todo_write`/.test(notesSection),
-  notesSection === '' ? 'working-notes section absent' : `notes section ${notesSection.length} chars`)
-check('the guard exempts exactly the notes path the persona names',
-  readFileSync(join(ROOT, 'src', 'verification-guard.js'), 'utf8').includes(`NOTES_PATH = '.zcode/notes.md'`)
-    && notesSection.includes('.zcode/notes.md'),
-  'guard NOTES_PATH and persona path must agree')
+// The records section asks the model to keep three files with three different lifetimes.
+// Three things make it more than a wish to "write things down": fixed paths the guard can
+// exempt, triggers (a finding, a decision, a failed approach — not every tool call; and a
+// resisting failure for the read-before-improvising rule), and boundaries against the todo
+// tool and against each other so the files do not collapse into one. The paths are also
+// asserted against the guard's own constants, because a mismatch there silently makes
+// every record write look like a code change and steer the turn.
+const recordsSection = persona.match(/^# Durable records$\n([\s\S]*?)(?=^# )/m)?.[1] ?? ''
+check('persona asks the model to keep one scratchpad file per topic under .dsh/notes/',
+  /\.dsh\/notes\//.test(recordsSection)
+    && /<YYYY-MM-DD-HHmm>-<topic-slug>\.md/.test(recordsSection)
+    && /date \+%Y-%m-%d-%H%M/.test(recordsSection)
+    && /ls \.dsh\/notes\//.test(recordsSection)
+    && /one file per topic/.test(recordsSection)
+    && /survives compaction/.test(recordsSection)
+    && /finding from exploring/.test(recordsSection)
+    && /decision with its reason/.test(recordsSection)
+    && /Do not log every tool call/.test(recordsSection)
+    && /not a task list/.test(recordsSection)
+    && /`todo_write`/.test(recordsSection),
+  recordsSection === '' ? 'durable-records section absent' : `records section ${recordsSection.length} chars`)
+check('persona asks for 经验教训.md as reusable shapes and 项目跟踪.md as the expiring facts',
+  /`?经验教训\.md`?/.test(recordsSection)
+    && /one reusable shape per entry/.test(recordsSection)
+    && /`?项目跟踪\.md`?/.test(recordsSection)
+    && /only record allowed to carry numbers that change/.test(recordsSection)
+    && /Create either file at the repository root/.test(recordsSection),
+  recordsSection === '' ? 'durable-records section absent' : `records section ${recordsSection.length} chars`)
+// The point of the feature was "when something resists, look for a note first". A section
+// that only says "write things down" makes the files write-only, which is the half of the
+// behaviour that costs tokens and returns nothing.
+check('persona tells the model to read 经验教训.md / 项目跟踪.md when a failure resists',
+  /[Rr]ead `经验教训\.md` and `项目跟踪\.md` before trying another variation/.test(recordsSection)
+    && /a test still red through two plausible fixes/.test(recordsSection)
+    && /say so and carry on/.test(recordsSection)
+    && /the code wins/.test(recordsSection),
+  recordsSection === '' ? 'durable-records section absent' : 'read-before-improvising rule must name its trigger and the conflict rule')
+// The measured failure mode is not "no rule to read the records" — that rule has been here
+// from the start — but that the model does not classify "I am repeating myself" as an
+// occasion to read them: 56% of sessions that repeated their own mistake never opened a
+// record (`npm run audit:records`). So the trigger that needs a mechanical test — the same
+// failure twice — is asserted separately from the judgement-based one above.
+check('persona names the mechanical repetition trigger, not only judgement-based resistance',
+  /you have seen this exact failure before/.test(recordsSection)
+    && /the same error three times means the model of the cause is wrong/.test(recordsSection)
+    && /Two attempts on the same failure is the budget/.test(recordsSection),
+  recordsSection === '' ? 'durable-records section absent' : 'repetition must be its own trigger, with a stated budget')
+// A record is only worth keeping if it can be found by the symptom: the reader arrives with
+// the error text, not with the cause. This is what makes the difference between a file that
+// gets searched and one that gets skipped.
+check('persona requires entries to be findable by symptom rather than by cause',
+  /found by the symptom rather than by the cause/.test(recordsSection)
+    && /Lead with what was observed/.test(recordsSection),
+  recordsSection === '' ? 'durable-records section absent' : 'entries must lead with the observation')
+// Unbounded growth is what makes a record unreadable: the audit's reads are dominated by
+// `grep -n "<number>"` lookups against 项目跟踪.md, which is the shape of a file too big to read.
+check('persona bounds record growth so a stuck reader can still open it',
+  /has stopped doing its job/.test(recordsSection)
+    && /a title and one line/.test(recordsSection),
+  recordsSection === '' ? 'durable-records section absent' : 'a record too long to read is not a record')
+check('the guard exempts exactly the record paths the persona names',
+  ["NOTES_DIR = '.dsh/notes'", "'经验教训.md'", "'项目跟踪.md'"]
+    .every(literal => readFileSync(join(ROOT, 'src', 'verification-guard.js'), 'utf8').includes(literal))
+    && recordsSection.includes('.dsh/notes/')
+    && recordsSection.includes('经验教训.md')
+    && recordsSection.includes('项目跟踪.md'),
+  'guard NOTES_PATH/RECORD_PATHS and persona paths must agree')
+// The exemption is what decides whether a turn must run a shell command, so a loose
+// match silently drops the check for real edits. The records are project-root files:
+// resolving them needs the session cwd, which the projection takes from the header.
+// An any-depth suffix match would also exempt `docs/经验教训.md`, so this asserts the
+// anchor is present at all — `unit:guard` proves the behaviour, this proves the shape
+// a future edit is most likely to drop.
+{
+  const guardSource = readFileSync(join(ROOT, 'src', 'verification-guard.js'), 'utf8')
+  check('the record exemption is anchored to the session cwd, not the bare basename',
+    /isNotesPath\(path, cwd\)/.test(guardSource)
+      && /init: header => emptyState\(typeof header\?\.cwd === 'string' \? header\.cwd : undefined\)/.test(guardSource)
+      && /isNotesPath\(targetPath, state\.cwd\)/.test(guardSource),
+    'isNotesPath must take the cwd, `init` must read it from the header, and the fold must pass it')
+}
+
+// The repetition nudge is the one piece of this bundle whose whole reason for existing is a
+// measured failure: across four live runs with real repetition, three never opened the
+// lessons record. The prompt rule was already there and was never triggered, so the runtime
+// says it instead. These assertions pin the two things a careless edit would silently undo:
+// that the plugin is wired into the preset at all, and that it fires from `agent/pre-step`
+// rather than the turn boundary or `session/event` — both of which were measured to be
+// ineffective (the model burns the whole episode inside one turn, and an inbox message
+// appended while reacting to a result is never claimed by the step it was meant for).
+{
+  const nudgeSource = readFileSync(join(ROOT, 'src', 'record-nudge.js'), 'utf8')
+  const nudgeRow = readFileSync(join(ROOT, 'cordis.patch.yml'), 'utf8')
+  check('the repetition nudge is wired into the preset',
+    /- id: zcode-record-nudge/.test(nudgeRow)
+      && /name: 'dsh-zcode-mode\/record-nudge'/.test(nudgeRow),
+    'cordis.patch.yml must carry the record-nudge row; re-run `npm run preset` after editing layers.mjs')
+  check('the nudge fires at agent/pre-step, not at the turn boundary or on a committed event',
+    /ctx\.on\('agent\/pre-step'/.test(nudgeSource)
+      && /decision\.messages, createUserMessage/.test(nudgeSource)
+      && !/ctx\.on\('agent\/turn-stopping'/.test(nudgeSource)
+      && !/ctx\.on\('session\/event'/.test(nudgeSource),
+    'pre-step is the only boundary whose messages become the next model request')
+  check('the nudge keys on the failing entry point, so a changed exception still repeats',
+    /entryPointOf/.test(nudgeSource)
+      && /return \(entry === '' \? normalised : entry\)/.test(nudgeSource),
+    'text-only signatures called the real episode two different failures')
+  check('a shell result with no exit marker but a traceback is still a failure',
+    /FAILURE_TEXT/.test(nudgeSource)
+      && /Traceback \(most recent call last\)/.test(nudgeSource),
+    'piped runs (`cmd 2>&1 | tail`) render no marker; reading them as 0 made three live runs look green')
+  check('the nudge allows "nothing there" instead of promising the record has the answer',
+    /If neither file has anything, say so/.test(nudgeSource),
+    'the real 54k record has no entry for the codec or the env var, so a promise would be a lie')
+}
 
 // Minimal-change is the one behaviour Claude Code constrains that this persona had no
 // equivalent for. Each clause blocks a distinct failure seen in practice: unrequested
@@ -441,6 +542,44 @@ check('the code-comment rule lives in the Writing code section, not duplicated e
   /A comment earns its place only by stating a constraint/.test(writingSection)
     && persona.split('Write code that reads like the surrounding code').length - 1 === 1,
   `occurrences: ${persona.split('Write code that reads like the surrounding code').length - 1}`)
+
+// A measured failure mode, not a style preference: in the session store this bundle was
+// built against, 213 of 299 `FS_NOT_OBSERVED` refusals were a model writing a path it had
+// never looked at, and `write` can only reach that refusal through the provider's
+// guarded-create branch — so the refusal means the file already existed. Both halves now
+// live in two places that must agree: the persona (where it shapes the decision to read)
+// and `src/observed-write-hint.js` (where it shapes the retry).
+const editingSection = persona.match(/^# Editing files$\n([\s\S]*?)(?=^# )/m)?.[1] ?? ''
+check('persona tells the model that deciding to write a path is not deciding to overwrite a file',
+  /not the same as deciding to overwrite a file/.test(editingSection)
+    && /A path you have never mentioned is not yours to write/.test(editingSection),
+  editingSection === '' ? 'editing section absent' : `editing section ${editingSection.length} chars`)
+check('persona says reading through a shell command does not register the observation',
+  /Reading through a shell command does not count/.test(editingSection)
+    && /fed by the `read` tool/.test(editingSection)
+    && /cat/.test(editingSection),
+  'the shell-read rule must name the read tool as the only source')
+check('the hint plugin row is wired and its subpath resolves',
+  readFileSync(join(ROOT, 'cordis.patch.yml'), 'utf8').includes("name: 'dsh-zcode-mode/observed-write-hint'")
+    && readFileSync(join(ROOT, 'package.json'), 'utf8').includes('"./observed-write-hint": "./src/observed-write-hint.js"')
+    && existsSync(join(ROOT, 'src', 'observed-write-hint.js')),
+  'row, subpath export, and source file must all be present')
+
+// `old_string was not found` is a different failure from `FS_NOT_OBSERVED`: in the same
+// session store 33/36 of them happened AFTER a successful read, and the quoted text was in
+// neither the model's own read output (2/36) nor the file on disk (0/18). The model was
+// reconstructing the passage from memory. The persona states the rule; the plugin supplies
+// the located diff when the rule is broken anyway, so the two are asserted together.
+check('persona requires old_string to be copied rather than reconstructed',
+  /`old_string` must be copied from text you have in front of you/.test(editingSection)
+    && /reconstructed from memory/.test(editingSection)
+    && /read the region again before quoting it/.test(editingSection),
+  'the literal-match rule must be stated where the editing policy lives')
+check('the nearest-line plugin row is wired and its subpath resolves',
+  readFileSync(join(ROOT, 'cordis.patch.yml'), 'utf8').includes("name: 'dsh-zcode-mode/edit-notfound-hint'")
+    && readFileSync(join(ROOT, 'package.json'), 'utf8').includes('"./edit-notfound-hint": "./src/edit-notfound-hint.js"')
+    && existsSync(join(ROOT, 'src', 'edit-notfound-hint.js')),
+  'row, subpath export, and source file must all be present')
 
 process.stdout.write(`\ndoctor (${ROOT}): ${failures.length === 0 ? 'ALL PASS' : `${failures.length} FAILURE(S)`}\n`)
 if (failures.length > 0) process.exitCode = 1
