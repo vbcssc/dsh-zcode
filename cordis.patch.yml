@@ -238,10 +238,11 @@
               compaction: true
               toolResultPruner: true
             config:
-              - id: compaction-basic
-                name: '@deepseek-ai/dsh-compaction-basic'
-              - id: command-compact
-                name: '@deepseek-ai/dsh-command-compact'
+              - id: compaction-accumulative
+                name: 'dsh-compaction-accumulative'
+                config:
+                  accumulationRatio: 0.15
+                  maxCheckpoints: 4
               - id: tool-result-pruner
                 name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
                 config:

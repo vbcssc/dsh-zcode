@@ -339,6 +339,62 @@ export function appendTopRows(plugins, rows) {
   return { patched: `${plugins}${appended}`, appended }
 }
 
+/**
+ * The compaction engine this mode mounts in place of the shipped `compaction-basic`.
+ *
+ * `dsh-compaction-accumulative` keeps every earlier checkpoint instead of rewriting
+ * the previous summary, and collapses only when its accumulation budget or checkpoint
+ * count is exhausted. It registers the same `/compact` command name, so the shipped
+ * `command-compact` row must go with it — two rows claiming `/compact` fail the second
+ * registration outright.
+ *
+ * The value is the profile package name, not a path: `dsh plugin add` links it into the
+ * profile, and bare names resolve through the profile's dependency table.
+ */
+export const COMPACTION_ENGINE_ROW = {
+  id: 'compaction-accumulative',
+  name: 'dsh-compaction-accumulative',
+  config: ['accumulationRatio: 0.15', 'maxCheckpoints: 4'],
+}
+
+/**
+ * Replace the shipped compaction rows with the accumulative engine.
+ *
+ * Swaps `compaction-basic` for {@link COMPACTION_ENGINE_ROW} and drops
+ * `command-compact`, inside the `compaction` group only. The group keeps its
+ * `isolate: { compaction: true }`, so the engine still owns a realm of its own, and
+ * `tool-result-pruner` is untouched: output pruning is independent of the summary
+ * strategy.
+ *
+ * Both rows are matched in their generated four-line form, and the result is checked to
+ * differ from the input by exactly those bytes — a shipped-layout change throws instead
+ * of producing a preset that quietly still runs `compaction-basic`.
+ * @param plugins - the shipped child list.
+ * @returns the patched list and the removed/replacement text, for the proof step.
+ * @throws when either row is missing, or the rewrite touches bytes outside them.
+ */
+export function swapCompactionEngine(plugins) {
+  const basic = plugins.match(/^ {14}- id: compaction-basic\n {16}name: [^\n]*$/m)?.[0]
+  if (basic === undefined) {
+    throw new Error('shipped compaction row `compaction-basic` not found in its two-line form (id, name)')
+  }
+  const command = plugins.match(/^ {14}- id: command-compact\n {16}name: [^\n]*$/m)?.[0]
+  if (command === undefined) {
+    throw new Error('shipped compaction row `command-compact` not found in its two-line form (id, name)')
+  }
+  const row = { ...COMPACTION_ENGINE_ROW }
+  const engine = [
+    `              - id: ${row.id}`,
+    `                name: '${row.name}'`,
+    '                config:',
+    ...row.config.map(line => `                  ${line}`),
+  ].join('\n')
+  // Remove the command row together with its own trailing newline, so no blank line is
+  // left between the engine row and the next sibling.
+  const current = plugins.replace(basic, engine).replace(`${command}\n`, '')
+  return { patched: current, removed: [basic, command], engine }
+}
+
 /** One line of provenance for the generated header. */
 function revisionOf(repo) {
   try {
@@ -398,8 +454,24 @@ export function render({ plugins, persona, delegationRows = [], topRows = [], so
   if (!withCandidates.includes(replacement)) {
     throw new Error('instruction candidate rewrite did not land in the rendered list')
   }
-  const { patched: withDelegation, inserted } = insertDelegationRows(withCandidates, delegationRows)
-  if (inserted.length > 0 && withDelegation.replace(inserted, '') !== withCandidates) {
+  const { patched: withEngine, removed: engineRows, engine } = swapCompactionEngine(withCandidates)
+  if (!withEngine.includes(engine)) {
+    throw new Error('compaction engine swap did not land in the rendered list')
+  }
+  if (withEngine.includes(engineRows[1])) {
+    throw new Error('compaction engine swap left `command-compact` in the rendered list')
+  }
+  // The only permitted difference: the engine row replaces `compaction-basic`, and
+  // `command-compact` (plus its newline) is gone. Reconstructing the input from the output
+  // must therefore reproduce it exactly.
+  const reverted = withEngine.replace(engine, engineRows[0])
+  const anchor = reverted.indexOf(engineRows[0]) + engineRows[0].length
+  const expected = `${reverted.slice(0, anchor)}\n${engineRows[1]}${reverted.slice(anchor)}`
+  if (expected !== withCandidates) {
+    throw new Error('compaction engine swap touched bytes outside the two replaced rows')
+  }
+  const { patched: withDelegation, inserted } = insertDelegationRows(withEngine, delegationRows)
+  if (inserted.length > 0 && withDelegation.replace(inserted, '') !== withEngine) {
     throw new Error('delegation insertion touched bytes outside the inserted rows')
   }
   const { patched, appended } = appendTopRows(withDelegation, topRows)
