@@ -145,19 +145,31 @@ check('the preset inverts the shipped shell gates (bash enabled everywhere, pwsh
   gateOf('tool-bash') === 'false' && gateOf('tool-pwsh') === 'true',
   `tool-bash: ${gateOf('tool-bash') ?? 'row not found'}, tool-pwsh: ${gateOf('tool-pwsh') ?? 'row not found'}`)
 
-// The preset must mount its own compaction engine. The web-app bundle disables the
-// host-plane `compaction-basic`/`command-compact`, so a preset without one fails
-// agent-preset validation with `waiting for compaction`. The engine keeps the
-// shipped `auto: true`: threshold-driven compaction is the intended rhythm here —
-// the host-plane ACP tools compress when the model decides, and an engine that never
-// fires on pressure or overflow leaves the window to the provider's own refusal.
+// The preset must mount a compaction engine, and it must be the one this mode
+// deliberately chose. The web-app bundle disables the host-plane
+// `compaction-basic`/`command-compact`, so a preset without an engine of its own
+// fails agent-preset validation with `waiting for compaction`.
+//
+// The assertion names `compaction-accumulative` rather than the shipped engine
+// because `swapCompactionEngine` replaces `compaction-basic` with it: keeping every
+// earlier checkpoint instead of rewriting the previous summary. Asserting the
+// shipped row would pass a patch that silently fell back to upstream's engine —
+// which is what this check did between the engine swap and this line, so the gate
+// reported a failure on a correct patch and proved nothing about the choice.
+//
+// `command-compact` must be gone: the accumulative engine registers the same
+// `/compact` name and two rows claiming it fail the second registration outright.
+// The engine still keeps `auto: true` — threshold-driven compaction is the intended
+// rhythm here, and an engine that never fires on pressure or overflow leaves the
+// window to the provider's own refusal.
 const compactionGroup = committed.match(/^ {10}- id: compaction\n[\s\S]*?(?=^ {10}- id: )/m)?.[0] ?? ''
-check('the preset mounts the shipped automatic compaction engine',
-  /^ {14}- id: compaction-basic\n {16}name: [^\n]*$/m.test(compactionGroup)
-    && !/^ {18}auto: false$/m.test(compactionGroup),
+check('the preset mounts the accumulative compaction engine, not the shipped one',
+  /^ {14}- id: compaction-accumulative\n {16}name: [^\n]*$/m.test(compactionGroup)
+    && !/^ {18}auto: false$/m.test(compactionGroup)
+    && !/^ {14}- id: command-compact$/m.test(compactionGroup),
   compactionGroup === ''
     ? 'compaction group absent'
-    : `compaction-basic row: ${/^ {14}- id: compaction-basic$/m.test(compactionGroup)}, auto: false: ${/^ {18}auto: false$/m.test(compactionGroup)}`)
+    : `accumulative row: ${/^ {14}- id: compaction-accumulative$/m.test(compactionGroup)}, command-compact: ${/^ {14}- id: command-compact$/m.test(compactionGroup)}, auto: false: ${/^ {18}auto: false$/m.test(compactionGroup)}`)
 
 // The preset disables the shipped rows in DISABLED_TOOLS; the row must still be
 // restated (see `every shipped standard child row is restated`) and must carry the
