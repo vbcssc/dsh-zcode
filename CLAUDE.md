@@ -52,7 +52,7 @@
 | `npm run e2e:observed` | **ALL PASS (19)** | 真 boot + 真 `fs-local` + 真 policy 下的拒绝改写，见 §2.2 |
 | `npm run e2e:editnf` | **ALL PASS (17)** | 真 boot 下 `FS_EDIT_NOT_FOUND` 的最近行诊断，见 §2.4 |
 | `npm run verify` | **ALL PASS (27)** | 需两个环境变量，见 §3.2（2026-11-01 已转绿） |
-| `npm run doctor` | **ALL PASS (49)** | 2026-11-01 从 46 增至 49，新增三条记录体系断言（见 §3.14） |
+| `npm run doctor` | **ALL PASS (55)** | 2026-11-01 从 46 增至 49（三条记录体系断言，见 §3.14）；此后随插件与闸门增加至 55（2026-11-23 复核） |
 | `npm run audit:records` | 报告，不是门 | 读本机全部会话，量「重复犯错时读没读记录」，见 §3.14 |
 
 ### 2.1 为什么加了 `observed-write-hint`（2026-10-29）
@@ -624,6 +624,10 @@ dsh-zcode-mode -> D:/docker_and_big_models/开源仓库-分析区/dsh-zcode
 
 `doctor` 相应加 3 条断言（46 → **49**），逐条锁住上面四点。persona 19,605 → **21,143**
 字符（装配后 21,006），prompt 25,293 → **26,695**。
+
+> 以上是 2026-11-01 的数字。当日之后 persona 与闸门都在变，**现值看 README「实测数字」表**：
+> persona 源文件 21,569 / 装配后 21,568（`doctor` 逐字节断言，实测）、`# Durable records`
+> 5,648 字符、`doctor` 55 条。本节其余叙述是当日的事实记录，不要当成现值引用。
 
 #### fixture 已按真实 episode 重建（2026-11-01 第二次）
 

@@ -53,19 +53,27 @@ preset 行会让整个 zcode 预设不可获取，已从本 bundle 移除。需�
 
 | 量 | standard | zcode |
 |---|---|---|
-| 装配 persona | 54 字符 | **21006** 字符（+20952） |
-| 整段 system prompt | 5915 字符 | **26725** 字符（+20810）† |
+| 装配 persona | 54 字符 | **21568** 字符（+21514） |
+| 整段 system prompt | 5915 字符 | **27287** 字符（+21372）† |
 | 可见工具 | 33 | **30**（+`subagent_explore`、+`subagent_general`、+`bash`、−`pwsh`、−`plugin_manager`、−4 个 `schedule_*`） |
 | 处境 context 段 | 无 | 3 条，空 session 时 159 字符 |
 | 守卫投影 | 无 | `zcodeVerification`（host-only，随 session 落盘） |
 | nudge 投影 | 无 | `zcodeRecordNudge`（host-only，随 session 落盘） |
 
-† 2026-10-31 复测，**实测而非推算**：真 boot 后创建一个挂 `zcode` 预设的真 Agent，读它的
-`assemble()`。结果：`persona-prefix` 21,006 字符，把全部 section 文本拼起来是 26,725 字符，
-`tool:bash` 段 222 字符（前 92 是出厂句，后 130 是本包 `src/shell-hint.js` 追加的修正），
-可见工具 30 个（2026-11-09 在 0.2.2-rc.1 上复测：standard 33 个、整段 5,915 字符；0.2.2 给
-standard 加了 `plugin_manager` 与 `tool:schedule` 段，本包把前者按 `FORCED_OFF_ROWS` 关掉）。persona 源文件是 21,143 字符（2026-11-01 扩充记录规则后；此前 19,605），
-装配时尾部换行被 strip 掉一个。这份 persona 含 `# Durable records` 一节（约 6,100 字符），要求模型分三层记录：本轮草稿写 `.dsh/notes/`（每主题一个文件，文件名 `<YYYY-MM-DD-HHmm>-<topic-slug>.md`，多会话共用一个目录时不会互相覆盖），
+† 两段来源不同，别把后一段当实测：
+
+- **2026-10-31 真 boot 实测**：挂 `zcode` 预设创建真 Agent，读它的 `assemble()`，
+  `persona-prefix` 21,006 字符、全部 section 拼起来 26,725 字符；`tool:bash` 段 222 字符
+  （前 92 是出厂句，后 130 是本包 `src/shell-hint.js` 追加的修正），可见工具 30 个。
+  2026-11-09 在 0.2.2-rc.1 上复测：standard 33 个工具、整段 5,915 字符（0.2.2 给 standard
+  加了 `plugin_manager` 与 `tool:schedule` 段，本包把前者按 `FORCED_OFF_ROWS` 关掉）。
+- **2026-11-23 表里的现值**：装配 persona 21,568 是**实测**——`doctor` 逐字节断言
+  `persona` 前缀等于 `text/persona.md`（源文件 21,569，装配时尾部换行被 strip 掉一个），
+  该断言在 21,569 上通过。整段 27,287 是**推算**：以 2026-10-31 实测的 26,725 为基数，
+  加 persona 的变化量 +562（21,006 → 21,568），两侧其余 section 未变。要实测就重跑
+  那天的 boot 脚本，别引用这一格当实测值。
+
+这份 persona 含 `# Durable records` 一节（5,648 字符），要求模型分三层记录：本轮草稿写 `.dsh/notes/`（每主题一个文件，文件名 `<YYYY-MM-DD-HHmm>-<topic-slug>.md`，多会话共用一个目录时不会互相覆盖），
 可复用的形状写仓库根的 `经验教训.md`，会过期的版本/优先级/已知限制写 `项目跟踪.md`；遇阻时
 先读后两份。`verification-guard` 对这三份文档豁免"改文件必须验证"的规则，判定基准是 session
 header 里的 `cwd`——所以项目根之外的 `docs/经验教训.md` **不**豁免，它仍然是代码树的一部分。
@@ -163,7 +171,7 @@ doctor 有四条断言守这些段落，另有两条守插件行与指引文本�
 
 ```
 package.json              dsh.bundle.patch → cordis.patch.yml；exports "./situation"、"./verification-guard"、"./record-nudge"
-text/persona.md           主控 persona 唯一真源（21143 字符）
+text/persona.md           主控 persona 唯一真源（21569 字符）
 src/situation.js          处境插件：注册 3 条 context
 src/subagent-return-guidance.js 委派结果文本：在 activation 结果上追加「现在收尾」指引
 src/read-dedup.js        文件读写结果：重复读折叠成 stub，成功写追加「状态已是最新」；压缩后失效
