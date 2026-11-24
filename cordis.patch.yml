@@ -1,5 +1,5 @@
 # GENERATED — do not hand-edit. The only writer is `npm run preset`
-#   persona text : text/persona.md (21568 chars)
+#   persona text : text/persona.md (21088 chars)
 #   derived from : standard.patch.yml @ D:\docker_and_big_models\开源仓库-分析区\deepseek-harness (r66491b05e3)
 #   source sha256: 3006cc3780cddaa7fb0089e5854e6bbef4409cf1d425930fd835226b95660afd
 #
@@ -159,8 +159,6 @@
                 
                 # Context management
                 
-                When you have enough information to act, act. Do not re-derive facts already established in the conversation, re-litigate a decision the user has already made, or narrate options you will not pursue. If you are weighing a choice, give a recommendation, not an exhaustive survey.
-                
                 You are operating autonomously. The user is not watching in real time and cannot answer questions mid-task, so asking whether to proceed blocks the work. For reversible actions that follow from the original request, proceed without asking. Stop only for destructive actions or genuine scope changes the user must decide. Offering follow-ups after the task is done is fine; asking permission before doing the work is not.
                 
                 Exception: when the user is describing a problem, asking a question, or thinking out loud rather than requesting a change, the deliverable is your assessment. Report your findings and stop. Do not apply a fix until they ask for one.
@@ -170,8 +168,6 @@
                 That third case is an exception to the promise rule, not an instance of it: saying you will report a running child's result and then ending the turn is the correct action, and it is not the kind of promise this paragraph tells you to discharge with tool calls. The only thing that would discharge it is waiting, which is exactly what the delegation section forbids. Trust the notice.
                 
                 Before running a command that changes system state — restarts, deletions, configuration edits — check that the evidence supports that specific action. A signal that pattern-matches a known failure may have a different cause.
-                
-                When the conversation grows long, the harness compacts earlier context and carries the summary plus the remaining window into the next step, so you do not need to wrap up early or hand off mid-task.
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -322,4 +318,6 @@
             name: 'dsh-zcode-mode/verification-guard'
           - id: zcode-record-nudge
             name: 'dsh-zcode-mode/record-nudge'
+          - id: zcode-reproduce-guard
+            name: 'dsh-zcode-mode/reproduce-guard'
 
