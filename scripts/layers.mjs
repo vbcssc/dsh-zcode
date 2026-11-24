@@ -64,6 +64,8 @@ export function topRows() {
     "            name: 'dsh-zcode-mode/verification-guard'",
     '          - id: zcode-record-nudge',
     "            name: 'dsh-zcode-mode/record-nudge'",
+    '          - id: zcode-reproduce-guard',
+    "            name: 'dsh-zcode-mode/reproduce-guard'",
   ]
 }
 

@@ -537,6 +537,41 @@ check('the guard exempts exactly the record paths the persona names',
     'the real 54k record has no entry for the codec or the env var, so a promise would be a lie')
 }
 
+// The reproduction guard is the second runtime answer to a rule the persona already states.
+// "Reproduce before you fix" is the one step of the development loop with no enforcement at
+// all: every other guard fires after the change (the nudge after a repeat, the verification
+// guard at the stop), so a wrong-place fix with a green test satisfied every one of them.
+// These assertions pin what a careless edit would silently undo.
+{
+  const source = readFileSync(join(ROOT, 'src', 'reproduce-guard.js'), 'utf8')
+  const row = readFileSync(join(ROOT, 'cordis.patch.yml'), 'utf8')
+  check('the reproduction guard is wired into the preset',
+    /- id: zcode-reproduce-guard/.test(row)
+      && /name: 'dsh-zcode-mode\/reproduce-guard'/.test(row),
+    'cordis.patch.yml must carry the reproduce-guard row; re-run `npm run preset` after editing layers.mjs')
+  check('the reproduction guard reads a non-zero exit as the reproduction, not isError',
+    /exitCodeOf\(textOf\(message\.content\)\)/.test(source)
+      && !/isError === true\) return \{ \.\.\.state, sawFailure/.test(source),
+    'a failing test suite is a successful tool call, so isError never sees it')
+  check('a failure clears the recorded edits instead of flagging the turn',
+    /sawFailure: true, editedSource: \[\]/.test(source),
+    'the verdict is "edited source while no failure was known", so a later failure must withdraw it')
+  check('the guard is restricted to source files, so doc-only turns are never steered',
+    /SOURCE_EXTENSIONS/.test(source)
+      && /isSourcePath\(targetPath\)/.test(source),
+    'a README edit has nothing to watch fail; steering it would train the model to ignore the guard')
+  // Anchored on the COMPARISON, not on the identifiers: a probe that replaced the body with
+  // `return true` left both names in place and the weaker assertion still passed.
+  check('the guard skips delegated children',
+    /return Math\.max\(headerDepth, runtimeDepth\) === 0/.test(source)
+      && /header\?\.delegationDepth \?\? 0/.test(source)
+      && /options\?\.subagentDepth \?\? 0/.test(source),
+    'forcing a continuation inside a child stalls the delegation instead of improving the fix')
+  check('the message offers the non-fix answer instead of demanding a reproduction',
+    /rename/i.test(source) && /say which/i.test(source),
+    'a rename or an extraction has no failing state; a nudge that demands one teaches faking it')
+}
+
 // Minimal-change is the one behaviour Claude Code constrains that this persona had no
 // equivalent for. Each clause blocks a distinct failure seen in practice: unrequested
 // refactors/options, defensive code for states that cannot occur, and abstractions built
