@@ -572,6 +572,26 @@ check('the guard exempts exactly the record paths the persona names',
     'a rename or an extraction has no failing state; a nudge that demands one teaches faking it')
 }
 
+// A preset row names a module the profile resolves by package specifier. When the
+// matching `exports` entry is missing the row has no fiber at all, and
+// `agent-preset-registry` reports it as `never started` — which surfaces as
+// `agent-preset/invalid` and blocks EVERY new session in that profile. That failure is
+// silent at boot: the row lives inside a preset mounted on demand, so nothing warns
+// until someone opens a conversation. This happened once for real, when a `git checkout`
+// of package.json during an unrelated cleanup reverted the entry.
+{
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
+  const rows = [...readFileSync(join(ROOT, 'cordis.patch.yml'), 'utf8')
+    .matchAll(/name: 'dsh-zcode-mode\/([a-z-]+)'/g)].map(match => match[1])
+  const unique = [...new Set(rows)]
+  const missing = unique.filter(subpath => pkg.exports[`./${subpath}`] === undefined)
+  check('every plugin row the patch mounts has a package exports entry',
+    unique.length > 0 && missing.length === 0,
+    missing.length === 0
+      ? 'the patch mounts no dsh-zcode-mode row'
+      : `rows without an exports entry (they fail as "never started"): ${missing.join(', ')}`)
+}
+
 // Minimal-change is the one behaviour Claude Code constrains that this persona had no
 // equivalent for. Each clause blocks a distinct failure seen in practice: unrequested
 // refactors/options, defensive code for states that cannot occur, and abstractions built

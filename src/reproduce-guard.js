@@ -50,6 +50,17 @@ import { MUTATING_TOOLS, SHELL_TOOLS, exitCodeOf, filePathOf, isNotesPath, textO
 /** Cordis plugin name. */
 export const name = 'zcode-reproduce-guard'
 
+/**
+ * The projection registry this plugin folds into.
+ *
+ * Declared, not merely used: `ctx.sessionProjections.register` throws
+ * `cannot get property "sessionProjections" without inject` when the service is
+ * not declared, and the preset then reports
+ * `agent-preset/invalid: ... never started` — which blocks every new session in
+ * a profile that selects this preset.
+ */
+export const inject = ['sessionProjections']
+
 /** The source kind this plugin stamps on its own steering messages. */
 export const STEER_SOURCE = 'zcode-reproduce-guard'
 

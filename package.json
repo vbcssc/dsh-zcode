@@ -20,7 +20,8 @@
     "./verification-guard": "./src/verification-guard.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json",
-    "./record-nudge": "./src/record-nudge.js"
+    "./record-nudge": "./src/record-nudge.js",
+    "./reproduce-guard": "./src/reproduce-guard.js"
   },
   "files": [
     "src",
@@ -52,7 +53,8 @@
     "live:records": "node scripts/live-records.mjs",
     "verify": "node scripts/verify-mount.mjs",
     "unit:nudge": "node scripts/unit-record-nudge.mjs",
-    "e2e:nudge": "node scripts/e2e-record-nudge.mjs"
+    "e2e:nudge": "node scripts/e2e-record-nudge.mjs",
+    "unit:reproduce": "node scripts/unit-reproduce-guard.mjs"
   },
   "dependencies": {},
   "peerDependencies": {
