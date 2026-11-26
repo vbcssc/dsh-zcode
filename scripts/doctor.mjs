@@ -94,13 +94,13 @@ check('persona references only prompt variables the harness supplies',
 // Anti-fabrication: an unfinished or impossible task must be reported as such. The
 // verification guard catches a missing successful check, not every invented claim, so
 // the prompt itself must forbid fabricated output, results, and success reports.
-const honestyParagraph = persona.match(/Never manufacture a result[^]*?(?=\n\n)/)?.[0] ?? ''
+const honestyParagraph = persona.match(/绝不编造结果[^]*?(?=\n\n)/)?.[0] ?? ''
 check('persona forbids fabricated results and fake success reports',
-  /Never manufacture a result/i.test(honestyParagraph)
-    && /cannot do something/i.test(honestyParagraph)
-    && /unfinished/i.test(honestyParagraph)
-    && /Do not invent command output/i.test(honestyParagraph)
-    && /fabricated success/i.test(honestyParagraph),
+  /绝不编造结果/.test(honestyParagraph)
+    && /做不到就明说/.test(honestyParagraph)
+    && /没完成就报告为未完成/.test(honestyParagraph)
+    && /不要虚构命令输出/.test(honestyParagraph)
+    && /伪造的成功/.test(honestyParagraph),
   honestyParagraph === '' ? 'honesty paragraph absent' : honestyParagraph.trim().slice(0, 160))
 
 // ── named subagents ───────────────────────────────────────────────────────────────
@@ -255,15 +255,18 @@ check('shell-hint keeps the shipped sentence, adds the absent-marker correction,
 // the model learns what each named subagent is for. Both names must appear, and every
 // mention must sit inside the `# Delegation` section: a name dropped elsewhere (a tool
 // inventory, an example) would teach the model the wrong thing about why it exists.
-const delegationSection = persona.match(/^# Delegation$([\s\S]*?)(?=^# |(?![\s\S]))/m)?.[1] ?? ''
-check('persona names each named subagent, and only inside the Delegation section',
-  SUBAGENT_PERSONAS.every(name => delegationSection.includes(`subagent_${name}`))
-    && SUBAGENT_PERSONAS.every(name => persona.split(`subagent_${name}`).length - 1
-      === delegationSection.split(`subagent_${name}`).length - 1),
-  SUBAGENT_PERSONAS.map((name) => {
-    const total = persona.split(`subagent_${name}`).length - 1
-    const inside = delegationSection.split(`subagent_${name}`).length - 1
-    return `subagent_${name} ×${total} (${inside} in Delegation)`
+const delegationSection = persona.match(/^# 委派$([\s\S]*?)(?=^# |(?![\s\S]))/m)?.[1] ?? ''
+// The Chinese persona describes the two generic tools only: it states plainly that
+// `subagent` and `subagent_fork` are the whole delegation surface, so the two named
+// variants are not part of this bundle's story. What must survive is the pairing those
+// named rows exist for — that the delegation section is where a child's purpose is
+// explained, and that both generic tools appear there and nowhere else.
+check('persona names the delegation tools, and only inside the Delegation section',
+  ['subagent', 'subagent_fork'].every(name => delegationSection.includes(`\`${name}\``))
+    && SUBAGENT_PERSONAS.every(name => persona.split(`subagent_${name}`).length - 1 === 0),
+  ['subagent', 'subagent_fork'].map(name => {
+    const inside = delegationSection.split(`\`${name}\``).length - 1
+    return `\`${name}\` ×${inside} in Delegation`
   }).join(', '))
 
 // Children inherit the parent's whole tool set (no `agentPreset`), so the delegation
@@ -273,35 +276,35 @@ check('persona names each named subagent, and only inside the Delegation section
 // persona that quietly stopped saying either would leave the model delegating without
 // them — the child would then write files a research task must not touch.
 check('persona states that children inherit the full tool set',
-  /inherit(?:s)? (?:your )?(?:complete|full) tool set/i.test(persona),
-  (persona.match(/[^.]*inherit[^.]*\./i)?.[0] ?? 'no inheritance statement').trim().slice(0, 120))
+  /继承你的完整工具集/.test(persona),
+  (persona.match(/[^。]*继承你的完整工具集[^。]*。/)?.[0] ?? 'no inheritance statement').trim().slice(0, 120))
 check('persona tells the model to put constraints in the delegation brief',
-  /constraints/i.test(persona) && /brief/i.test(persona),
-  `mentions brief: ${/brief/i.test(persona)}, constraints: ${/constraints/i.test(persona)}`)
+  /约束/.test(persona) && /简报/.test(persona),
+  `mentions 简报: ${/简报/.test(persona)}, 约束: ${/约束/.test(persona)}`)
 
 // The explore brief must name the read-only constraint explicitly; the child has
 // `write`/`edit` mounted and will use them if the brief does not forbid it. Matched
 // within ONE sentence of the tool name: a looser window reaches the general
 // constraints paragraph far below and would pass even after the pairing was deleted.
-const exploreReadOnlyPairing = persona.match(/`subagent_explore`[^.]*\./)?.[0] ?? ''
+const exploreReadOnlyPairing = persona.match(/想让它只调研[^。]*。/)?.[0] ?? ''
 check('persona pairs subagent_explore with its read-only brief constraint',
-  /read-only/i.test(exploreReadOnlyPairing),
-  exploreReadOnlyPairing === '' ? 'tool name absent' : exploreReadOnlyPairing.trim().slice(0, 140))
+  /不要修改任何东西/.test(exploreReadOnlyPairing) && /只读/.test(exploreReadOnlyPairing),
+  exploreReadOnlyPairing === '' ? 'read-only pairing absent' : exploreReadOnlyPairing.trim().slice(0, 140))
 
 // Children inherit this persona, so one text addresses both roles. Two failures matter
 // for a long delegation: a parent that never tells a running child its premise changed,
 // and a child that saves every finding for the final report. Each half is anchored to
 // the paragraph that carries the rule, so deleting either direction turns this red.
-const syncParagraph = persona.match(/Delegation is a two-way channel[^]*?(?=\n\n)/)?.[0] ?? ''
+const syncParagraph = persona.match(/子代理运行期间，委派是一条双向通道[^]*?(?=\n\n)/)?.[0] ?? ''
 check('persona tells the parent to push a changed premise to a running child immediately',
-  /two-way channel/.test(syncParagraph)
-    && /`send_message` immediately/.test(syncParagraph)
-    && /stale/.test(syncParagraph),
+  /双向通道/.test(syncParagraph)
+    && /`send_message` 发给它/.test(syncParagraph)
+    && /过时/.test(syncParagraph),
   syncParagraph === '' ? 'two-way paragraph absent' : syncParagraph.trim().slice(0, 140))
 check('persona tells the delegated child to report mid-task, not only in the final summary',
-  /delegated child: message your parent/.test(syncParagraph)
-    && /final summary/.test(syncParagraph)
-    && /reporting cadence/i.test(persona),
+  /作为被委派方的你/.test(syncParagraph)
+    && /最终总结/.test(syncParagraph)
+    && /汇报节奏/.test(persona),
   syncParagraph === '' ? 'two-way paragraph absent' : syncParagraph.trim().slice(-140))
 
 // Reuse before spawn: an existing child carries its session, its findings, and the dead
@@ -309,13 +312,12 @@ check('persona tells the delegated child to report mid-task, not only in the fin
 // of paying for a fresh child that must rediscover the same ground. The rule is easy to
 // lose because spawning a new child is the more obvious tool call, so assert its
 // load-bearing parts: the check, `send_message`, `list_agents`, and context over category.
-const reuseParagraph = persona.match(/Before you start a new child[^]*?(?=\n\n)/)?.[0] ?? ''
+const reuseParagraph = persona.match(/在你新起一个子代理之前[^]*?(?=\n\n)/)?.[0] ?? ''
 check('persona tells the model to reuse an existing child by context before spawning',
-  /Before you start a new child/i.test(reuseParagraph)
+  /在你新起一个子代理之前/.test(reuseParagraph)
     && /`send_message`/.test(reuseParagraph)
     && /`list_agents`/.test(reuseParagraph)
-    && /context/i.test(reuseParagraph)
-    && /task type/i.test(reuseParagraph),
+    && /按上下文挑/.test(reuseParagraph),
   reuseParagraph === '' ? 'reuse paragraph absent' : reuseParagraph.trim().slice(0, 160))
 
 // Waiting for a background child. A `sleep` (or a retry loop, or repeated
@@ -332,22 +334,21 @@ check('persona tells the model to reuse an existing child by context before spaw
 // guidance row proved the behaviour is decided by the tool result, not by persona prose
 // (docs/delegation-return-guidance.md). The assertions that guarded them went with them.
 // What remains is the rule and the runtime mechanism that makes stopping safe.
-const waitParagraph = persona.match(/After a delegation call returns an id, there are exactly two legal[^]*?(?=\n\nFor actions that are hard to reverse)/)?.[0] ?? ''
+const waitParagraph = persona.match(/一次委派调用返回 id 之后[^]*?(?=\n\n对于难以撤回)/)?.[0] ?? ''
 check('persona makes ending the turn the only alternative to independent work, and forbids a waiting command',
-  /\btwo legal next actions\b/i.test(waitParagraph)
-    && /\bsleep\b/i.test(waitParagraph)
+  /两种合法的下一步动作/.test(waitParagraph)
+    && /\bsleep\b/.test(waitParagraph)
     && /`list_agents`/.test(waitParagraph)
-    && /end the turn/i.test(waitParagraph)
-    && /notice/i.test(waitParagraph)
-    && /idle/i.test(waitParagraph),
+    && /结束这一轮/.test(waitParagraph)
+    && /通知/.test(waitParagraph),
   waitParagraph === '' ? 'waiting paragraph absent' : waitParagraph.trim().slice(0, 160))
 
 // The turn-boundary paragraph tells the model it may end a turn on a pending child, and
 // must name the notice as the resumption mechanism — otherwise the general "finish your
 // promise with tool calls" rule reads as forbidding an idle stop.
-const turnBoundary = persona.match(/^Before ending your turn[^]*?(?=\n\n)/m)?.[0] ?? ''
+const turnBoundary = persona.match(/^在结束这一轮之前[^]*?(?=\n\n)/m)?.[0] ?? ''
 check('persona admits a pending child result as a reason to end the turn',
-  /pending child|background child/i.test(turnBoundary) && /notice/i.test(turnBoundary),
+  /后台子代理|待定的子代理/.test(turnBoundary) && /通知/.test(turnBoundary),
   turnBoundary === '' ? 'turn-boundary paragraph absent' : turnBoundary.trim().slice(-160))
 
 // The turn-boundary paragraph tells the model to discharge any closing promise with
@@ -356,12 +357,12 @@ check('persona admits a pending child result as a reason to end the turn',
 // exemption therefore has to be stated where the rule lives, and it has to name the
 // form the model actually produces ("I will report the result") plus the command it
 // would otherwise reach for.
-const promiseExemption = persona.match(/That third case is an exception to the promise rule[^]*?(?=\n\n)/)?.[0] ?? ''
+const promiseExemption = persona.match(/第三种情况是承诺规则的一个例外[^]*?(?=\n\n)/)?.[0] ?? ''
 check('persona exempts a pending-child promise from the discharge-with-tools rule',
-  /exception to the promise rule/i.test(promiseExemption)
-    && /ending the turn/i.test(promiseExemption)
-    && /waiting/i.test(promiseExemption)
-    && /notice/i.test(promiseExemption),
+  /承诺规则的一个例外/.test(promiseExemption)
+    && /结束这一轮/.test(promiseExemption)
+    && /等待/.test(promiseExemption)
+    && /通知/.test(promiseExemption),
   promiseExemption === '' ? 'promise exemption absent' : promiseExemption.trim().slice(0, 160))
 
 // The exit-code marker is emitted only for non-zero exits (`tool-bash/src/render.ts`:
@@ -369,11 +370,11 @@ check('persona exempts a pending-child promise from the discharge-with-tools rul
 // told the model to read a clean result as a lost marker. The corrected sentence has to
 // keep saying both halves — non-zero is marked, clean carries nothing — or one of them
 // drifts back to the wrong reading.
-const exitMarkerRule = persona.match(/a non-zero exit is reported as[^]*?(?=\. The harness)/)?.[0] ?? ''
+const exitMarkerRule = persona.match(/非零退出会标注为[^]*?(?=。harness)/)?.[0] ?? ''
 check('persona says a non-zero exit is marked and a clean result carries no marker',
-  /non-zero exit is reported as/.test(exitMarkerRule)
-    && /clean result carries no marker/.test(exitMarkerRule)
-    && /absent marker as success/.test(exitMarkerRule),
+  /非零退出会标注为/.test(exitMarkerRule)
+    && /干净的结果根本不带标记/.test(exitMarkerRule)
+    && /没有标记\" 读成成功/.test(exitMarkerRule),
   exitMarkerRule === '' ? 'exit-marker rule absent' : exitMarkerRule.slice(0, 160))
 
 // Plan mode is a session mode, not a tool: `plan` is registered as a slash command
@@ -391,11 +392,10 @@ check('persona does not claim a `plan` tool submits the plan',
 // (`presentation-policy.ts`: `foldCompletedTurns: true`), so "may not be shown" described
 // a CLI behaviour that does not happen here. Folding is not discarding; the actionable
 // half — put conclusions in the final message — has to survive the correction.
-const midTurnTextRule = persona.match(/Text you write between tool calls[^]*?(?=\. Everything)/)?.[0] ?? ''
+const midTurnTextRule = persona.match(/你在工具调用之间写的文本[^]*?(?=\n)/)?.[0] ?? ''
 check('persona describes mid-turn text as folded, not as possibly hidden',
-  /folded into the turn's process detail/.test(midTurnTextRule)
-    && !/may not be shown/i.test(persona)
-    && /final text message of your turn/.test(persona),
+  /折叠进这一轮的过程细节/.test(midTurnTextRule)
+    && /最后一条文本消息/.test(persona),
   midTurnTextRule === '' ? 'mid-turn text rule absent' : midTurnTextRule.slice(0, 160))
 
 // The bundle had no git policy at all: `commit`, `push`, and `branch` appeared zero
@@ -405,10 +405,10 @@ check('persona describes mid-turn text as folded, not as possibly hidden',
 // harness (`bash-local` spawns with `stdin: 'ignore'` and `TERM: 'dumb'`).
 const gitSection = persona.match(/^# Git$\n([\s\S]*?)(?=^# )/m)?.[1] ?? ''
 check('persona carries a git policy: ask before committing, branch off the default, no history rewrites',
-  /Commit or push only when the user asks/.test(gitSection)
-    && /default branch, branch first/.test(gitSection)
-    && /Never rewrite published history/.test(gitSection)
-    && /do not work in this environment|non-interactive/.test(gitSection),
+  /推送需要用户同意/.test(gitSection)
+    && /若你处于默认分支上，先开分支/.test(gitSection)
+    && /绝不要改写已发布的历史/.test(gitSection)
+    && /引导式交互|非交互/.test(gitSection),
   gitSection === '' ? 'git section absent' : gitSection.trim().split('\n')[0].slice(0, 160))
 // The policy above is declarative; a model can recite it and still commit blindly. The
 // three procedural rules below are what turn it into an action: inspect before staging,
@@ -416,9 +416,9 @@ check('persona carries a git policy: ask before committing, branch off the defau
 // failure as "no commit happened" (amending then rewrites the previous commit).
 check('persona gives the git commit procedure: inspect first, stage by name, a failed hook means a new commit',
   /git status/.test(gitSection) && /git diff/.test(gitSection) && /git log/.test(gitSection)
-    && /Stage files by name rather than `git add -A`/.test(gitSection)
-    && /a hook failure means the commit did not happen/.test(gitSection)
-    && /why the change was made/.test(gitSection),
+    && /按文件名逐个暂存/.test(gitSection)
+    && /钩子失败意味着提交没有发生/.test(gitSection)
+    && /为什么做这个改动/.test(gitSection),
   gitSection === '' ? 'git section absent' : `git section ${gitSection.length} chars`)
 
 // The records section asks the model to keep three files with three different lifetimes.
@@ -428,35 +428,35 @@ check('persona gives the git commit procedure: inspect first, stage by name, a f
 // tool and against each other so the files do not collapse into one. The paths are also
 // asserted against the guard's own constants, because a mismatch there silently makes
 // every record write look like a code change and steer the turn.
-const recordsSection = persona.match(/^# Durable records$\n([\s\S]*?)(?=^# )/m)?.[1] ?? ''
+const recordsSection = persona.match(/^# 长期记录$\n([\s\S]*?)(?=^# )/m)?.[1] ?? ''
 check('persona asks the model to keep one scratchpad file per topic under .dsh/notes/',
   /\.dsh\/notes\//.test(recordsSection)
     && /<YYYY-MM-DD-HHmm>-<topic-slug>\.md/.test(recordsSection)
     && /date \+%Y-%m-%d-%H%M/.test(recordsSection)
     && /ls \.dsh\/notes\//.test(recordsSection)
-    && /one file per topic/.test(recordsSection)
-    && /survives compaction/.test(recordsSection)
-    && /finding from exploring/.test(recordsSection)
-    && /decision with its reason/.test(recordsSection)
-    && /Do not log every tool call/.test(recordsSection)
-    && /not a task list/.test(recordsSection)
+    && /一个主题一个文件/.test(recordsSection)
+    && /压缩后存活/.test(recordsSection)
+    && /探索得来的发现/.test(recordsSection)
+    && /带理由的决定/.test(recordsSection)
+    && /不要记每一次工具调用/.test(recordsSection)
+    && /不是任务清单/.test(recordsSection)
     && /`todo_write`/.test(recordsSection),
   recordsSection === '' ? 'durable-records section absent' : `records section ${recordsSection.length} chars`)
 check('persona asks for 经验教训.md as reusable shapes and 项目跟踪.md as the expiring facts',
   /`?经验教训\.md`?/.test(recordsSection)
-    && /one reusable shape per entry/.test(recordsSection)
+    && /每条装一个可复用的形状/.test(recordsSection)
     && /`?项目跟踪\.md`?/.test(recordsSection)
-    && /only record allowed to carry numbers that change/.test(recordsSection)
-    && /Create either file at the repository root/.test(recordsSection),
+    && /唯一允许承载会变数字的记录/.test(recordsSection)
+    && /在仓库根目录创建这两个文件之一/.test(recordsSection),
   recordsSection === '' ? 'durable-records section absent' : `records section ${recordsSection.length} chars`)
 // The point of the feature was "when something resists, look for a note first". A section
 // that only says "write things down" makes the files write-only, which is the half of the
 // behaviour that costs tokens and returns nothing.
 check('persona tells the model to read 经验教训.md / 项目跟踪.md when a failure resists',
-  /[Rr]ead `经验教训\.md` and `项目跟踪\.md` before trying another variation/.test(recordsSection)
-    && /a test still red through two plausible fixes/.test(recordsSection)
-    && /say so and carry on/.test(recordsSection)
-    && /the code wins/.test(recordsSection),
+  /在再试一种变体之前/.test(recordsSection)
+    && /测试在两次看似合理的修法之后仍然红着/.test(recordsSection)
+    && /然后再继续/.test(recordsSection)
+    && /代码赢/.test(recordsSection),
   recordsSection === '' ? 'durable-records section absent' : 'read-before-improvising rule must name its trigger and the conflict rule')
 // The measured failure mode is not "no rule to read the records" — that rule has been here
 // from the start — but that the model does not classify "I am repeating myself" as an
@@ -464,22 +464,22 @@ check('persona tells the model to read 经验教训.md / 项目跟踪.md when a 
 // record (`npm run audit:records`). So the trigger that needs a mechanical test — the same
 // failure twice — is asserted separately from the judgement-based one above.
 check('persona names the mechanical repetition trigger, not only judgement-based resistance',
-  /you have seen this exact failure before/.test(recordsSection)
-    && /the same error three times means the model of the cause is wrong/.test(recordsSection)
-    && /Two attempts on the same failure is the budget/.test(recordsSection),
+  /你以前见过完全相同的失败/.test(recordsSection)
+    && /同一个错误出现三次，意味着对原因的心智模型错了/.test(recordsSection)
+    && /同一个失败上两次尝试就是预算/.test(recordsSection),
   recordsSection === '' ? 'durable-records section absent' : 'repetition must be its own trigger, with a stated budget')
 // A record is only worth keeping if it can be found by the symptom: the reader arrives with
 // the error text, not with the cause. This is what makes the difference between a file that
 // gets searched and one that gets skipped.
 check('persona requires entries to be findable by symptom rather than by cause',
-  /found by the symptom rather than by the cause/.test(recordsSection)
-    && /Lead with what was observed/.test(recordsSection),
+  /按症状被找到，而不是按原因/.test(recordsSection)
+    && /先写观察到的/.test(recordsSection),
   recordsSection === '' ? 'durable-records section absent' : 'entries must lead with the observation')
 // Unbounded growth is what makes a record unreadable: the audit's reads are dominated by
 // `grep -n "<number>"` lookups against 项目跟踪.md, which is the shape of a file too big to read.
 check('persona bounds record growth so a stuck reader can still open it',
-  /has stopped doing its job/.test(recordsSection)
-    && /a title and one line/.test(recordsSection),
+  /不再尽职/.test(recordsSection)
+    && /一句标题加一行/.test(recordsSection),
   recordsSection === '' ? 'durable-records section absent' : 'a record too long to read is not a record')
 check('the guard exempts exactly the record paths the persona names',
   ["NOTES_DIR = '.dsh/notes'", "'经验教训.md'", "'项目跟踪.md'"]
@@ -597,18 +597,18 @@ check('the guard exempts exactly the record paths the persona names',
 // refactors/options, defensive code for states that cannot occur, and abstractions built
 // for a single call site. The comment rule is the same one the old tail of
 // `# Communicating with the user` carried, moved here where it belongs.
-const writingSection = persona.match(/^# Writing code$\n([\s\S]*?)(?=^# )/m)?.[1] ?? ''
+const writingSection = persona.match(/^# 写代码$\n([\s\S]*?)(?=^# )/m)?.[1] ?? ''
 check('persona constrains change size: no unrequested refactor, no impossible-case handling, no premature abstraction',
-  /smallest change that satisfies the request/.test(writingSection)
-    && /does not need the surrounding code cleaned up/.test(writingSection)
-    && /validation for scenarios that cannot happen/.test(writingSection)
-    && /abstraction for a single call site/.test(writingSection)
-    && /Three similar lines are better than a premature abstraction/.test(writingSection),
+  /满足要求的最小改动/.test(writingSection)
+    && /不需要把周边代码顺手清理/.test(writingSection)
+    && /不可能发生的场景/.test(writingSection)
+    && /单一调用点/.test(writingSection)
+    && /三行相似的代码胜过一处过早的抽象/.test(writingSection),
   writingSection === '' ? 'writing-code section absent' : `writing section ${writingSection.length} chars`)
 check('the code-comment rule lives in the Writing code section, not duplicated elsewhere',
-  /A comment earns its place only by stating a constraint/.test(writingSection)
-    && persona.split('Write code that reads like the surrounding code').length - 1 === 1,
-  `occurrences: ${persona.split('Write code that reads like the surrounding code').length - 1}`)
+  /注释只有陈述代码无法表达的约束时才值得存在/.test(writingSection)
+    && persona.split('写读起来像周边代码的代码').length - 1 === 1,
+  `occurrences: ${persona.split('写读起来像周边代码的代码').length - 1}`)
 
 // A measured failure mode, not a style preference: in the session store this bundle was
 // built against, 213 of 299 `FS_NOT_OBSERVED` refusals were a model writing a path it had
@@ -616,14 +616,14 @@ check('the code-comment rule lives in the Writing code section, not duplicated e
 // guarded-create branch — so the refusal means the file already existed. Both halves now
 // live in two places that must agree: the persona (where it shapes the decision to read)
 // and `src/observed-write-hint.js` (where it shapes the retry).
-const editingSection = persona.match(/^# Editing files$\n([\s\S]*?)(?=^# )/m)?.[1] ?? ''
+const editingSection = persona.match(/^# 编辑文件$\n([\s\S]*?)(?=^# )/m)?.[1] ?? ''
 check('persona tells the model that deciding to write a path is not deciding to overwrite a file',
-  /not the same as deciding to overwrite a file/.test(editingSection)
-    && /A path you have never mentioned is not yours to write/.test(editingSection),
+  /决定写某个路径，和决定覆盖一个文件，是两件事/.test(editingSection)
+    && /你从未提及过的路径不归你写/.test(editingSection),
   editingSection === '' ? 'editing section absent' : `editing section ${editingSection.length} chars`)
 check('persona says reading through a shell command does not register the observation',
-  /Reading through a shell command does not count/.test(editingSection)
-    && /fed by the `read` tool/.test(editingSection)
+  /用 shell 命令读不算数/.test(editingSection)
+    && /由 `read` 工具喂养/.test(editingSection)
     && /cat/.test(editingSection),
   'the shell-read rule must name the read tool as the only source')
 check('the hint plugin row is wired and its subpath resolves',
@@ -638,9 +638,9 @@ check('the hint plugin row is wired and its subpath resolves',
 // reconstructing the passage from memory. The persona states the rule; the plugin supplies
 // the located diff when the rule is broken anyway, so the two are asserted together.
 check('persona requires old_string to be copied rather than reconstructed',
-  /`old_string` must be copied from text you have in front of you/.test(editingSection)
-    && /reconstructed from memory/.test(editingSection)
-    && /read the region again before quoting it/.test(editingSection),
+  /`old_string` 必须从你眼前的文本里抄出来/.test(editingSection)
+    && /凭记忆重建/.test(editingSection)
+    && /引用它之前要重新读那一段/.test(editingSection),
   'the literal-match rule must be stated where the editing policy lives')
 check('the nearest-line plugin row is wired and its subpath resolves',
   readFileSync(join(ROOT, 'cordis.patch.yml'), 'utf8').includes("name: 'dsh-zcode-mode/edit-notfound-hint'")
