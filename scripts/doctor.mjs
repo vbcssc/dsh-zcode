@@ -490,6 +490,24 @@ check('persona requires entries to be findable by symptom rather than by cause',
   recordsSection === '' ? 'durable-records section absent' : 'entries must lead with the observation')
 // Unbounded growth is what makes a record unreadable: the audit's reads are dominated by
 // `grep -n "<number>"` lookups against 项目跟踪.md, which is the shape of a file too big to read.
+// Being stuck is not only a record-reading occasion. Two more moves belong to it, and
+// each was added after a measured failure: analyse from several angles before pressing
+// harder on the same spot, and consult the docs rather than guessing from the code.
+check('persona tells the model to analyse a stuck problem from several angles first',
+  /几个角度各看一遍/.test(recordsSection)
+    && /最小的复现是什么/.test(recordsSection)
+    && /没被验证过的假设|我假设哪件事/.test(recordsSection)
+    && /打一行日志比读十行代码便宜/.test(recordsSection),
+  recordsSection === '' ? 'durable-records section absent' : 'multi-angle analysis must be stated')
+check('persona tells the model to read the docs, not just the code',
+  /同时去查文档/.test(recordsSection)
+    && /README\.md/.test(recordsSection)
+    && /类型声明/.test(recordsSection)
+    && /官方文档和 issue/.test(recordsSection),
+  recordsSection === '' ? 'durable-records section absent' : 'consulting docs must be stated')
+check('the stuck section is titled as analysis first, not as trial and error',
+  /^## 当某处卡住时，先分析再动手$/m.test(persona),
+  (persona.match(/^## 当某处卡住[^\n]*/m)?.[0] ?? 'stuck section absent'))
 check('persona bounds record growth so a stuck reader can still open it',
   /不再尽职/.test(recordsSection)
     && /一句标题加一行/.test(recordsSection),
