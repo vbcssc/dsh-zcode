@@ -441,6 +441,43 @@ check('persona gives the git commit procedure: inspect first, stage by name, a f
 // tool and against each other so the files do not collapse into one. The paths are also
 // asserted against the guard's own constants, because a mismatch there silently makes
 // every record write look like a code change and steer the turn.
+
+// Asking the user is the one behaviour a model can satisfy on paper and still skip: it
+// can read a rule saying "ask when ambiguous" and decide it already understood. Three
+// things turn the section into an action — the ambiguity signals that precede asking,
+// the tool that actually asks, and one question at a time (a later question usually
+// depends on the earlier answer, so batching three guesses the direction before it is
+// known). The section previously said "ask everything at once" and named no tool, which
+// is the shape it had while the model kept acting on its own reading.
+// 上下文管理 is the last section in the file, so there is no following `^# ` to stop at.
+const contextSection = persona.match(/^# 上下文管理$\n([\s\S]*)/m)?.[1] ?? ''
+const intentSection = persona.match(/^# 开工之前先问清意图$\n([\s\S]*?)(?=^# )/m)?.[1] ?? ''
+check('persona names the ambiguity signals that mean ask before acting',
+  /认出歧义/.test(intentSection)
+    && /同一个词能指两件事/.test(intentSection)
+    && /两种以上做法都满足字面要求/.test(intentSection)
+    && /范围没说清/.test(intentSection)
+    && /没验证过的假设/.test(intentSection)
+    && /我不是这个意思/.test(intentSection),
+  intentSection === '' ? 'intent section absent' : intentSection.trim().split('\n')[0].slice(0, 120))
+check('persona names ask_user_question as the tool for asking',
+  /`ask_user_question`/.test(intentSection),
+  intentSection === '' ? 'intent section absent' : `ask_user_question ×${(intentSection.match(/`ask_user_question`/g) ?? []).length}`)
+check('persona asks one question at a time, not a batch',
+  /一次只问一个问题/.test(intentSection)
+    && /后面的问题往往要根据前一个答案/.test(intentSection)
+    && !/一次问完/.test(persona)
+    && !/一次问准/.test(persona),
+  'the batch phrasing must be gone, and one-at-a-time stated')
+check('persona does not let asking become a reason to stall',
+  /问完就往下做/.test(intentSection)
+    && /不要再确认一遍/.test(intentSection)
+    && /按你的判断处理/.test(intentSection),
+  'asking must come with a resume rule')
+check('the context section does not contradict the intent section',
+  /"自主"不是"少问"/.test(contextSection)
+    && /一次问一个/.test(contextSection),
+  contextSection === '' ? 'context section absent' : contextSection.slice(0, 100))
 const recordsSection = persona.match(/^# 长期记录$\n([\s\S]*?)(?=^# )/m)?.[1] ?? ''
 check('persona asks the model to keep one scratchpad file per topic under .dsh/notes/',
   /\.dsh\/notes\//.test(recordsSection)
