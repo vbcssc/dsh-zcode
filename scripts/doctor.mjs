@@ -256,17 +256,30 @@ check('shell-hint keeps the shipped sentence, adds the absent-marker correction,
 // mention must sit inside the `# Delegation` section: a name dropped elsewhere (a tool
 // inventory, an example) would teach the model the wrong thing about why it exists.
 const delegationSection = persona.match(/^# 委派$([\s\S]*?)(?=^# |(?![\s\S]))/m)?.[1] ?? ''
-// The Chinese persona describes the two generic tools only: it states plainly that
-// `subagent` and `subagent_fork` are the whole delegation surface, so the two named
-// variants are not part of this bundle's story. What must survive is the pairing those
-// named rows exist for — that the delegation section is where a child's purpose is
-// explained, and that both generic tools appear there and nowhere else.
-check('persona names the delegation tools, and only inside the Delegation section',
-  ['subagent', 'subagent_fork'].every(name => delegationSection.includes(`\`${name}\``))
-    && SUBAGENT_PERSONAS.every(name => persona.split(`subagent_${name}`).length - 1 === 0),
-  ['subagent', 'subagent_fork'].map(name => {
-    const inside = delegationSection.split(`\`${name}\``).length - 1
-    return `\`${name}\` ×${inside} in Delegation`
+// The bundle mounts two named subagent rows (`tool-subagent-zcode-explore` and
+// `tool-subagent-zcode-general`), so their purpose has to be stated here: the shipped
+// tool description is generic, and a model that meets `subagent_explore` in the list with
+// no explanation will use it as a general worker that writes. Each name must appear, and
+// every mention must sit inside the delegation section.
+// A name that merely appears is not an explanation: \`subagent_explore\` is also
+// mentioned in the reuse paragraph, so counting occurrences passes even after its
+// purpose line is gone. Each name must own a bullet that states what it is for.
+const purposeLine = (name) =>
+  delegationSection.match(new RegExp('^- \\`subagent_' + name + '\\`[^\\n]*', 'm'))?.[0] ?? ''
+check('persona gives each named subagent its own purpose line in the Delegation section',
+  purposeLine('explore') !== '' && /调研/.test(purposeLine('explore')) && /只读/.test(purposeLine('explore'))
+    && purposeLine('general') !== '' && /完整能力/.test(purposeLine('general')),
+  SUBAGENT_PERSONAS.map((name) => {
+    const line = purposeLine(name)
+    return `${name}: ${line === '' ? 'no bullet' : line.slice(0, 40)}`
+  }).join(' | '))
+check('every mention of a named subagent stays inside the Delegation section',
+  SUBAGENT_PERSONAS.every(name => persona.split(`subagent_${name}`).length - 1
+    === delegationSection.split(`subagent_${name}`).length - 1),
+  SUBAGENT_PERSONAS.map((name) => {
+    const total = persona.split(`subagent_${name}`).length - 1
+    const inside = delegationSection.split(`subagent_${name}`).length - 1
+    return `subagent_${name} ×${total} (${inside} in Delegation)`
   }).join(', '))
 
 // Children inherit the parent's whole tool set (no `agentPreset`), so the delegation
