@@ -12,25 +12,27 @@
 
 ## 0. 结论先行
 
-**当前状态：九个全部关闭**（2026-11-27 决定，理由见文末「决策记录」）。
+**当前状态：八个关闭，`zcode-verification-guard` 保留**（2026-11-27 决定，理由见文末「决策记录」）。
 
 本文其余部分逐个说明它们**各自修的是什么**——关闭不等于它们没价值，而是权衡后的取舍。
 想恢复某一行时，先读它那一节，再读决策记录末尾那句「值得优先恢复的是哪几个」。
 
 按"关掉后的代价"分三档：
 
-| 档 | 插件 | 关掉后 |
+| 档 | 插件 | 当前 | 关掉后 |
 |---|---|---|
-| A. 修的是 dsh 自身的缺陷 | `shell-hint`、`observed-write-hint`、`edit-notfound-hint` | 把已量过的病放回来 |
-| B. 补的是提示词管不到的位置 | `subagent-return-guidance`、`read-dedup`、`record-nudge` | 模型回到已被观测到的错误行为 |
-| C. 唯一的强制手段 | `verification-guard`、`reproduce-guard` | 契约降级成愿望 |
-| 另 | `situation` | 丢失别处没有的运行时事实 |
+| A. 修的是 dsh 自身的缺陷 | `shell-hint`、`observed-write-hint`、`edit-notfound-hint` | 关 | 把已量过的病放回来 |
+| B. 补的是提示词管不到的位置 | `subagent-return-guidance`、`read-dedup`、`record-nudge` | 关 | 模型回到已被观测到的错误行为 |
+| C. 唯一的强制手段 | `verification-guard` | **开** | 契约降级成愿望 |
+| C2. 会误报的强制 | `reproduce-guard` | 关 | 硬件调试的探针编辑被判成"猜测" |
+| 另 | `situation` | 关 | 丢失别处没有的运行时事实 |
 
-`dsh-qiushi/scripts/make-preset.mjs` 里两个开关控制这些行，当前都是 `true`（即全部禁用）：
+`dsh-qiushi/scripts/make-preset.mjs` 里三个开关控制这些行：
 
 ```js
-export const DISABLE_ZCODE_PROMPT_HINTS = true   // 7 个提示类行
-export const DISABLE_ZCODE_GUARDS = true         // 2 个强制类行
+export const DISABLE_ZCODE_PROMPT_HINTS = true        // 7 个提示类行
+export const DISABLE_ZCODE_VERIFICATION_GUARD = false // 保留
+export const DISABLE_ZCODE_REPRODUCE_GUARD = true     // 关
 ```
 
 **注意**：这两个开关只对 `dsh-qiushi` 自己的 `render()` 生效。四个 team 变体
@@ -415,12 +417,41 @@ export function isSourcePath(path) {
 最终选择是按"误报代价 vs 提示收益"权衡的结果，不是因为这些修复没价值。
 **如果哪天误报的痛感过去了，值得优先恢复的是那三个修 dsh 缺陷的行，而不是两个 guard。**
 
+### 第三次：拆开开关，只关 reproduce-guard（当前状态）
+
+第二次的决定里有一句妥协：「两个行共用 `DISABLE_ZCODE_GUARDS` 一个开关，代码里没有只关一个的粒度」。
+用户随即要求把这层粒度做出来。
+
+拆完之后：
+
+```js
+export const DISABLE_ZCODE_VERIFICATION_GUARD = false  // 保留
+export const DISABLE_ZCODE_REPRODUCE_GUARD = true      // 关
+```
+
+**为什么留下的是 `verification-guard`**：它要求「改过文件的轮次必须有至少一条退出码 0 的命令」，
+这个要求每类真实改动都能满足，从未观测到误报。它是 harness 层唯一能阻止「没跑任何东西就报告完成」
+的检查，而 persona 里那句话只是提示词。
+
+**为什么关掉的仍是 `reproduce-guard`**：它要求「改源码之前必须先看到失败」，而这个前提在
+两类工作上是错的——
+
+1. **硬件调试**：探针的目的就是制造可观察的失败（去掉 `CGACT=0` 的动作让什么都不发生），
+   要求"改之前先看着失败"在因果上是反的。
+2. **扩展名判断**：`.c` / `.h` 都在 `SOURCE_EXTENSIONS` 里，嵌入式工程的每个探针文件都算源码。
+
+它给的出口（"说明这不是修复"）要求模型主动否定自己在改文件，而新增诊断代码是真的在改。
+
+**代价**：关掉后，「修复前先复现」只剩 persona 里的一句话。这是用户明确接受的取舍。
+
+---
+
 ### 落地方式
 
 | 包 | 如何关 |
 |---|---|
-| `dsh-qiushi` | `DISABLE_ZCODE_PROMPT_HINTS` / `DISABLE_ZCODE_GUARDS` 都改 `true` |
-| 四个 team 变体 | 不走 `dsh-qiushi` 的 `render()`，各自调 `gateZcodeRows()` |
+| `dsh-qiushi` | 三个开关：提示类 `true`、`reproduce` `true`、`verification` `false` |
+| 四个 team 变体 | 不走 `dsh-qiushi` 的 `render()`，各自调 `gateZcodeRows()`；`GATED_ZCODE_ROWS` 里**不含** `zcode-verification-guard` |
 
 **一个容易踩的坑**：`zcode-*` 行在 patch 里缩进 **10**（插件列表顶层），而团队已有的
 `gateOrchestrationRows` 处理的是 workflow 组的缩进 **14**。照抄 offset 匹配不到任何行，
@@ -432,8 +463,8 @@ export function isSourcePath(path) {
 | 目标 | 位置 |
 |---|---|
 | 恢复 7 个提示类行 | `dsh-qiushi/scripts/make-preset.mjs`：`DISABLE_ZCODE_PROMPT_HINTS` 改 `false` |
-| 恢复 2 个强制行 | 同文件：`DISABLE_ZCODE_GUARDS` 改 `false` |
-| 只关一个 guard | 把 `ZCODE_GUARD_ROWS` 拆成两个独立开关（当前共用一个） |
+| 恢复 reproduce guard | 同文件：`DISABLE_ZCODE_REPRODUCE_GUARD` 改 `false` |
+| 关掉 verification guard | 同文件：`DISABLE_ZCODE_VERIFICATION_GUARD` 改 `true` |
 | 恢复 team 变体 | 从 `GATED_ZCODE_ROWS` 里删掉对应 id（定义在 `dsh-qiushi-team-lead`） |
 | 只关 git 探测 | `zcode-situation` 行的 `config.git: false`，不必关整个行 |
 
