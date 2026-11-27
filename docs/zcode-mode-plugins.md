@@ -12,7 +12,7 @@
 
 ## 0. 结论先行
 
-**当前状态：九个全部关闭**（2026-11-27 决定，经过四轮调整，理由见文末「决策记录」）。
+**当前状态：只有两个 guard 关闭，七个提示行保持挂载**（2026-11-27，见文末「决策记录」）。
 
 本文其余部分逐个说明它们**各自修的是什么**——关闭不等于它们没价值，而是权衡后的取舍。
 想恢复某一行时，先读它那一节，再读决策记录末尾那句「值得优先恢复的是哪几个」。
@@ -21,21 +21,22 @@
 
 | 档 | 插件 | 当前 | 关掉后 |
 |---|---|---|
-| A. 修的是 dsh 自身的缺陷 | `shell-hint`、`observed-write-hint`、`edit-notfound-hint` | 关 | 把已量过的病放回来 |
-| B. 补的是提示词管不到的位置 | `subagent-return-guidance`、`read-dedup`、`record-nudge` | 关 | 模型回到已被观测到的错误行为 |
+| A. 修的是 dsh 自身的缺陷 | `shell-hint`、`observed-write-hint`、`edit-notfound-hint` | **开** | 把已量过的病放回来 |
+| B. 补的是提示词管不到的位置 | `subagent-return-guidance`、`read-dedup`、`record-nudge` | **开** | 模型回到已被观测到的错误行为 |
 | C. 唯一的强制手段 | `verification-guard` | 关 | 契约降级成愿望 |
 | C2. 会误报的强制 | `reproduce-guard` | 关 | 硬件调试的探针编辑被判成"猜测" |
-| 另 | `situation` | 关 | 丢失别处没有的运行时事实 |
+| 另 | `situation` | **开** | 丢失别处没有的运行时事实 |
 
 `dsh-qiushi/scripts/make-preset.mjs` 里三个开关控制这些行：
 
 ```js
-export const DISABLE_ZCODE_PROMPT_HINTS = true        // 7 个提示类行
+export const DISABLE_ZCODE_PROMPT_HINTS = false       // 7 个提示类行：保持挂载
 export const DISABLE_ZCODE_VERIFICATION_GUARD = true  // 关
 export const DISABLE_ZCODE_REPRODUCE_GUARD = true     // 关
 ```
 
-三个开关**故意保持独立**，即使当前值相同：这样以后要恢复其中一个时，不必连带另一个。
+两类开关的区别是本次取舍的依据：**guard 能拒绝结束一轮，关掉它是移开障碍；提示行只追加文本，
+关掉它是删掉一条修正。**
 
 **注意**：这两个开关只对 `dsh-qiushi` 自己的 `render()` 生效。四个 team 变体
 （`qiushi-team`、`-team-lead`、`-team-member`、`-ptc-team`）从 `dsh-zcode-team` /
@@ -448,7 +449,7 @@ export const DISABLE_ZCODE_REPRODUCE_GUARD = true      // 关
 
 ---
 
-### 第四次：连 verification-guard 一起关（当前状态）
+### 第四次：连 verification-guard 一起关
 
 第三次拆开开关后，两个 guard 的状态是「verification 开、reproduce 关」。用户随后要求把
 `verification-guard` 也关掉，于是三个开关现在都是 `true`，九个行全部禁用。
@@ -468,12 +469,39 @@ export const DISABLE_ZCODE_REPRODUCE_GUARD = true      // 关
 
 ---
 
+### 第五次：七个提示行恢复挂载（当前状态）
+
+第四次之后九个行全关。用户追问「不是只关 verification-guard 和 reproduce-guard 吗」——
+**那两次请求的范围确实只有两个 guard**，七个提示行是被连带关掉的，超出了要求。
+本次恢复那七个行。
+
+**为什么这两类开关不该一起动**：
+
+| | guard | 提示行 |
+|---|---|---|
+| 作用 | 可以拒绝结束一轮 | 只追加文本 |
+| 关掉它 | 移开一个障碍 | 删掉一条修正 |
+| 误报时 | 阻塞工作，必须权衡 | 多一句话，可以忽略 |
+
+提示行里至少四个修的是实测缺陷：`shell-hint` 改 dsh 自己那句与渲染器矛盾的说明、
+`observed-write-hint` 补 `write` 拒绝句漏掉的一半、`edit-notfound-hint` 把拒绝变成可定位的
+差异、`situation` 是模型知道「只有 bash、没有 pwsh」的唯一来源。关掉这些不是移开障碍，
+是让已测量过的失败回来。
+
+而两个 guard 的取舍是真实的：`reproduce-guard` 在硬件调试上误报（见第四次），
+`verification-guard` 是用户接受放弃的强制。
+
+**教训**：一次请求的范围要照着做，不要顺手扩大。前一版把「关两个 guard」实现成「关九个」，
+多关的七个行恰好是修缺陷的那几个。
+
+---
+
 ### 落地方式
 
 | 包 | 如何关 |
 |---|---|
-| `dsh-qiushi` | 三个开关全为 `true` |
-| 四个 team 变体 | 不走 `dsh-qiushi` 的 `render()`，各自调 `gateZcodeRows()`；`GATED_ZCODE_ROWS` 含全部九个 |
+| `dsh-qiushi` | 提示类 `false`（保持挂载）、两个 guard 各 `true` |
+| 四个 team 变体 | 不走 `dsh-qiushi` 的 `render()`，各自调 `gateZcodeRows()`；`GATED_ZCODE_ROWS` 只含两个 guard |
 
 **一个容易踩的坑**：`zcode-*` 行在 patch 里缩进 **10**（插件列表顶层），而团队已有的
 `gateOrchestrationRows` 处理的是 workflow 组的缩进 **14**。照抄 offset 匹配不到任何行，
@@ -484,7 +512,7 @@ export const DISABLE_ZCODE_REPRODUCE_GUARD = true      // 关
 
 | 目标 | 位置 |
 |---|---|
-| 恢复 7 个提示类行 | `dsh-qiushi/scripts/make-preset.mjs`：`DISABLE_ZCODE_PROMPT_HINTS` 改 `false` |
+| 关掉 7 个提示类行 | `dsh-qiushi/scripts/make-preset.mjs`：`DISABLE_ZCODE_PROMPT_HINTS` 改 `true` |
 | 恢复 reproduce guard | 同文件：`DISABLE_ZCODE_REPRODUCE_GUARD` 改 `false` |
 | 恢复 verification guard | 同文件：`DISABLE_ZCODE_VERIFICATION_GUARD` 改 `false` |
 | 恢复 team 变体 | 从 `GATED_ZCODE_ROWS` 里删掉对应 id（定义在 `dsh-qiushi-team-lead`） |
