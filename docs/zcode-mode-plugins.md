@@ -12,6 +12,11 @@
 
 ## 0. 结论先行
 
+**当前状态：九个全部关闭**（2026-11-27 决定，理由见文末「决策记录」）。
+
+本文其余部分逐个说明它们**各自修的是什么**——关闭不等于它们没价值，而是权衡后的取舍。
+想恢复某一行时，先读它那一节，再读决策记录末尾那句「值得优先恢复的是哪几个」。
+
 按"关掉后的代价"分三档：
 
 | 档 | 插件 | 关掉后 |
@@ -21,20 +26,18 @@
 | C. 唯一的强制手段 | `verification-guard`、`reproduce-guard` | 契约降级成愿望 |
 | 另 | `situation` | 丢失别处没有的运行时事实 |
 
-`dsh-qiushi/scripts/make-preset.mjs` 里已有两个开关控制这些行，默认为 `false`（即全部启用）：
+`dsh-qiushi/scripts/make-preset.mjs` 里两个开关控制这些行，当前都是 `true`（即全部禁用）：
 
 ```js
-export const DISABLE_ZCODE_PROMPT_HINTS = false  // 7 个提示类行
-export const DISABLE_ZCODE_GUARDS = false        // 2 个强制类行
+export const DISABLE_ZCODE_PROMPT_HINTS = true   // 7 个提示类行
+export const DISABLE_ZCODE_GUARDS = true         // 2 个强制类行
 ```
 
 **注意**：这两个开关只对 `dsh-qiushi` 自己的 `render()` 生效。四个 team 变体
 （`qiushi-team`、`-team-lead`、`-team-member`、`-ptc-team`）从 `dsh-zcode-team` /
-`dsh-zcode-ptc-team` 渲染，**绕过**这两个开关。要让 team 变体也生效，得在它们各自的
-`render()` 里补一次 gate。
+`dsh-zcode-ptc-team` 渲染，**绕过**这两个开关，各自调用 `gateZcodeRows()`。
 
 ---
-
 ## 1. `zcode-situation` — 注入运行时事实
 
 **挂载点**：`systemPrompt` / 运行时上下文通道
@@ -361,10 +364,12 @@ Check the [exit code: N] marker on every bash result; investigate failures befor
 
 ## 附：决策记录
 
-2026-11-27 曾计划把九个全关（`dsh-qiushi` 与四个 team 变体一起）。逐个读完源码、
-并实测 `read-dedup` 的窗口行为之后，改为**全部保留**。
+这一天之内改判了两次，两次的理由都记在这里，因为最终状态与第一次的推理相反。
 
-改变判断的关键信息不是"这些听起来有用"，而是三条具体的：
+### 第一次：从「全关」改判「全部保留」
+
+2026-11-27 上午计划把九个全关（`dsh-qiushi` 与四个 team 变体一起）。逐个读完源码、
+并实测 `read-dedup` 的窗口行为之后，改为**全部保留**。三条理由：
 
 1. **至少三个修的是 dsh 自身的行为，不是 zcode 的偏好**：`shell-hint`（渲染器与描述矛盾）、
    `observed-write-hint`（`write` 的拒绝句漏了关键一半）、`edit-notfound-hint`（拒绝句无法定位）。
@@ -373,15 +378,63 @@ Check the [exit code: N] marker on every bash result; investigate failures befor
    `agent/turn-stopping` 是 harness 层唯一能拦住它的位置。
 3. **`situation` 提供的事实别处没有**。persona 与 methodology 里 `bash` / `pwsh` 各出现 0 次。
 
----
+### 第二次：仍然全关（当前状态）
 
+同日下午，一次真实会话给出了第一次推理里漏掉的证据：`reproduce-guard` **在硬件调试上误报**。
+
+会话里模型对 `ts_con.c` 做了三次编辑，做的全是诊断探针——新增 `ppp4_cgact_read()` /
+`ppp4_cgact_set()` 辅助函数与那个「`CGACT=0` 什么都不做」的实验。守卫的提示逐字是：
+
+> This turn edited `ts_con.c` but no command in it ever exited non-zero: nothing was observed
+> failing before the change, so the change is a guess with a success report attached.
+
+**根因是判断依据**：
+
+```js
+export function isSourcePath(path) {
+  const lower = path.toLowerCase()
+  return SOURCE_EXTENSIONS.some(extension => lower.endsWith(extension))
+}
+```
+
+`SOURCE_EXTENSIONS` 里有 `.c` 和 `.h`，所以嵌入式工程的每个探针文件都必然算"源码"。而守卫
+只比较两个事实——改过源码、之前没有非零退出——无法区分**新增诊断代码**与**改变行为**。
+
+它对"重命名、抽取、注释、纯重构"留了豁免（提示里要求模型自己说明），但那要求模型主动承认
+「这不是修复」。新增诊断代码是真的在改文件，不是重构，模型很难意识到自己该走那个出口。
+
+还有一个因果颠倒：硬件调试里，探针的目的正是**制造**可观察的失败（比如去掉 `CGACT=0` 的动作），
+而守卫要求"改之前先看着它失败"——在这一类工作上，顺序天然是反的。
+
+**为什么连 `verification-guard` 一起关**：两个行共用 `DISABLE_ZCODE_GUARDS` 一个开关，
+代码里没有只关一个的粒度。这次接受失去"报告前先验证"的强制，换取不被赶离合法的探针工作。
+如果以后要分开，把 `ZCODE_GUARD_ROWS` 拆成两个独立开关即可。
+
+**这次反问过自己**：第一次的三条理由并没有被推翻。`shell-hint` 修的错误句、
+`observed-write-hint` 补的那半句、`edit-notfound-hint` 的定位——关掉后这些缺陷都回来了。
+最终选择是按"误报代价 vs 提示收益"权衡的结果，不是因为这些修复没价值。
+**如果哪天误报的痛感过去了，值得优先恢复的是那三个修 dsh 缺陷的行，而不是两个 guard。**
+
+### 落地方式
+
+| 包 | 如何关 |
+|---|---|
+| `dsh-qiushi` | `DISABLE_ZCODE_PROMPT_HINTS` / `DISABLE_ZCODE_GUARDS` 都改 `true` |
+| 四个 team 变体 | 不走 `dsh-qiushi` 的 `render()`，各自调 `gateZcodeRows()` |
+
+**一个容易踩的坑**：`zcode-*` 行在 patch 里缩进 **10**（插件列表顶层），而团队已有的
+`gateOrchestrationRows` 处理的是 workflow 组的缩进 **14**。照抄 offset 匹配不到任何行，
+生成后看起来"改了但没生效"。
+
+---
 ## 附：如果要改，改哪里
 
 | 目标 | 位置 |
 |---|---|
-| 关 7 个提示类行 | `dsh-qiushi/scripts/make-preset.mjs`：`DISABLE_ZCODE_PROMPT_HINTS` 改 `true` |
-| 关 2 个强制行 | 同文件：`DISABLE_ZCODE_GUARDS` 改 `true` |
-| team 变体也关 | 需在 `dsh-qiushi-team` / `-team-lead` / `-team-member` / `-ptc-team` 各自的 `render()` 里补 gate |
+| 恢复 7 个提示类行 | `dsh-qiushi/scripts/make-preset.mjs`：`DISABLE_ZCODE_PROMPT_HINTS` 改 `false` |
+| 恢复 2 个强制行 | 同文件：`DISABLE_ZCODE_GUARDS` 改 `false` |
+| 只关一个 guard | 把 `ZCODE_GUARD_ROWS` 拆成两个独立开关（当前共用一个） |
+| 恢复 team 变体 | 从 `GATED_ZCODE_ROWS` 里删掉对应 id（定义在 `dsh-qiushi-team-lead`） |
 | 只关 git 探测 | `zcode-situation` 行的 `config.git: false`，不必关整个行 |
 
 改完必须重生成：`node scripts/make-preset.mjs`（不要手改 `cordis.patch.yml`）。
