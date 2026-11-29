@@ -1,5 +1,5 @@
 # GENERATED — do not hand-edit. The only writer is `npm run preset`
-#   persona text : text/persona.md (10191 chars)
+#   persona text : text/persona.md (10153 chars)
 #   derived from : standard.patch.yml @ D:\docker_and_big_models\开源仓库-分析区\deepseek-harness (r66491b05e3)
 #   source sha256: 3006cc3780cddaa7fb0089e5854e6bbef4409cf1d425930fd835226b95660afd
 #
@@ -136,8 +136,6 @@
                 所以前提要写成能当场核对的判据（"工程用 ESM，`package.json` 里有 `type: module`"），不是"视情况而定"；并且写明前提不成立时，这条的哪一步仍然有效。
                 
                 **读到没有前提的条目**（包括早先写下的那种），不要因为"我这里没有这个前提"就整条跳过 —— 那等于把它作废。先把它说的场景当成立来读一遍：前提不成立时，它描述的现象在你的现场是什么样？那半句仍然对的部分是哪一半？确认这两点之后再决定用不用它；结论真不适用，就把前提补进那条记录，而不是绕过去。
-                
-                它不是工作记录 —— 一条记录凭它能帮下一位读者省掉一步而获得它的位置。
                 
                 仓库根目录的 **`项目跟踪.md`** 装会过期的东西：带提交 id 的版本历史、下一批优先事项及它们为何是这个顺序、以及已知局限和每一条使什么变得不可信。它是唯一允许承载会变数字的记录 —— 一个计数或一个版本号抄进任何其他文档，就会在没有任何东西失败示警的情况下变陈旧，所以把它留在这里，并从别处指向它。
                 
