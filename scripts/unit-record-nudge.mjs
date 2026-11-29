@@ -302,13 +302,47 @@ test('a non-shell tool repeating does not count', () => {
   assert.equal(state.flagged, undefined)
 })
 
-test('a failure in one turn and the same failure in the next are separate episodes', () => {
+// The counters split into two scopes on purpose, and this pair of tests is the boundary.
+// Per-turn facts (calls, commands, seen, flagged, readARecord, nudges) restart at every
+// turn/start. Session facts (lifetime, readInSession, sessionNudges) do not, because a
+// model that repeats across turns is repeating — and resetting the counter is what let it
+// repeat forever without being told. An earlier version asserted per-turn isolation as a
+// feature; a measured 6-turn diagnostic showed that isolation is exactly the hole.
+test('a failure in one turn and the same failure in the next are the SAME episode', () => {
   const state = run([
     ...failedShell('a', GBK, 1),
     { type: 'turn/start', data: { turn: 2 } },
     ...failedShell('b', GBK, 2),
   ])
-  assert.equal(state.flagged, undefined, 'the counter is per-turn')
+  assert.equal(state.turn, 2)
+  // Read the key off the state rather than recomputing it: the signature depends on the
+  // entry point the helper happens to pass, and a test that re-derives it can disagree with
+  // the fold for a reason that has nothing to do with cross-turn behaviour.
+  const counted = Object.keys(state.lifetime)
+  assert.equal(counted.length, 1, 'one signature')
+  assert.equal(state.lifetime[counted[0]], 2, 'the session total carries across the turn boundary')
+  assert.equal(state.flagged, counted[0], 'so the second turn reaches the threshold')
+  assert.equal(state.seen[counted[0]], 1, 'while the per-turn count restarts')
+})
+
+test('a nudge already delivered in an earlier turn is counted against the session cap', () => {
+  const state = run([
+    ...failedShell('a', GBK), ...failedShell('b', GBK), steered(),
+    { type: 'turn/start', data: { turn: 2 } },
+  ])
+  assert.equal(state.sessionNudges, 1)
+  assert.equal(state.nudges, 0, 'the per-turn cap restarts')
+})
+
+test('a record read in an earlier turn still suppresses a later nudge', () => {
+  const state = run([
+    { type: 'tool/call', data: { callId: 'r', name: 'read', arguments: JSON.stringify({ file_path: 'C:/p/经验教训.md' }) } },
+    { type: 'turn/start', data: { turn: 2 } },
+    ...failedShell('a', GBK, 1),
+  ])
+  assert.equal(state.readARecord, false, 'the per-turn flag restarted')
+  assert.equal(state.readInSession, true, 'but the session remembers')
+  assert.equal(shouldNudge(state, 1), false, 'so the model is not told to read what it already read')
 })
 
 test('a nested docs/经验教训.md is a different document', () => {

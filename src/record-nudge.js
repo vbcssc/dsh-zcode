@@ -115,6 +115,9 @@ export const Config = z.object({
  * @property {boolean} readARecord whether a record was opened this turn
  * @property {number} nudges how many times this plugin steered this turn
  * @property {string} [cwd] the session working directory, from the session header
+ * @property {Record<string, number>} [lifetime] signature → times seen across the WHOLE session
+ * @property {boolean} [readInSession] whether a record was opened at any point in this session
+ * @property {number} [sessionNudges] nudges written across the whole session
  */
 
 /**
@@ -130,6 +133,9 @@ export function emptyState(cwd) {
     order: [],
     readARecord: false,
     nudges: 0,
+    lifetime: {},
+    readInSession: false,
+    sessionNudges: 0,
     ...cwd === undefined || cwd === '' ? {} : { cwd },
   }
 }
@@ -379,11 +385,28 @@ export function fold(state, event) {
   switch (event.type) {
     case 'turn/start': {
       const turn = event.data.turn
-      return state.turn === turn ? state : { ...emptyState(state.cwd), turn }
+      if (state.turn === turn) return state
+      // A new turn resets the per-turn facts but NOT the two that describe the session:
+      // `lifetime` (how often each failure has been seen) and `readInSession` (whether a
+      // record was ever opened). Resetting those was the reason a model could repeat the
+      // same mistake in turn 3 after having been nudged about it in turn 2 — the counter
+      // and the suppression flag both started empty, so the nudge never fired again and
+      // the model was never told anything was repeating.
+      //
+      // Keeping them only ADDS nudges. `readInSession` can only suppress a nudge that
+      // `state.readARecord` would already have suppressed in a single-turn session, and
+      // `lifetime` only replaces the per-turn count in the message text.
+      const next = { ...emptyState(state.cwd), turn }
+      next.lifetime = state.lifetime ?? {}
+      next.readInSession = state.readInSession === true
+      next.sessionNudges = state.sessionNudges ?? 0
+      return next
     }
     case 'user/message': {
       if (event.data.source?.kind !== STEER_SOURCE) return state
-      return { ...state, nudges: state.nudges + 1 }
+      // Counted twice on purpose: `nudges` enforces the per-turn cap, `sessionNudges` lets the
+      // message say "this session has" rather than "this turn has" on the second occurrence.
+      return { ...state, nudges: state.nudges + 1, sessionNudges: (state.sessionNudges ?? 0) + 1 }
     }
     case 'tool/call': {
       const { callId, name } = event.data
@@ -401,7 +424,12 @@ export function fold(state, event) {
       // Reading a record is recognised from a `read` target, or from a shell
       // command that names one (the model greps its own record as often as it
       // opens it whole — that was the dominant access pattern in the audit).
-      if (!state.readARecord && readsRecord(event.data.arguments)) next.readARecord = true
+      if (!state.readARecord && readsRecord(event.data.arguments)) {
+        next.readARecord = true
+        // `readInSession` outlives the turn; `readARecord` does not. Both are set here so a
+        // single turn can never disagree with the session about what was read.
+        next.readInSession = true
+      }
       return next
     }
     case 'tool/result': {
@@ -428,13 +456,20 @@ export function fold(state, event) {
       const seen = { ...state.seen }
       const previous = seen[signature] ?? 0
       seen[signature] = previous + 1
+      // `lifetime` counts across the whole session. `seen` alone would let a model repeat
+      // one failure once per turn forever: each turn's count restarts at 1, never reaches
+      // the threshold, and nothing is ever said.
+      const lifetime = { ...(state.lifetime ?? {}) }
+      const lifetimeBefore = lifetime[signature] ?? 0
+      lifetime[signature] = lifetimeBefore + 1
       const order = state.order.includes(signature) ? state.order : [...state.order, signature].slice(-MAX_SEEN)
       // `flagged` records which signature crossed the line, so a later, different
-      // failure does not relabel what the nudged message was about.
-      const flagged = state.flagged ?? (previous + 1 >= 2 ? signature : undefined)
-      return flagged === state.flagged
-        ? { ...state, calls, seen, order }
-        : { ...state, calls, seen, order, flagged }
+      // failure does not relabel what the nudged message was about. The threshold is
+      // judged on the session total, so turn 2 seeing the failure that turn 1 saw once
+      // already counts as the repetition it is.
+      const flagged = state.flagged ?? (lifetimeBefore + 1 >= 2 ? signature : undefined)
+      const next = { ...state, calls, seen, order, lifetime }
+      return flagged === state.flagged ? next : { ...next, flagged }
     }
     default:
       return state
@@ -452,7 +487,11 @@ export function fold(state, event) {
  */
 export function shouldNudge(state, cap) {
   if (state.flagged === undefined) return false
-  if (state.readARecord) return false
+  // Either suppression works: `readARecord` covers "opened it this turn", `readInSession`
+  // covers "opened it earlier in this session". The second is what makes the session total
+  // meaningful — a model that read the lesson in turn 1 and repeats the failure in turn 4
+  // already has that lesson in context, and telling it to go read again is nagging.
+  if (state.readARecord || state.readInSession === true) return false
   return state.nudges < cap
 }
 
@@ -470,11 +509,15 @@ export function shouldNudge(state, cap) {
  */
 export function nudgeText(state) {
   const signature = state.flagged ?? ''
-  const times = state.seen[signature] ?? 2
+  const times = (state.lifetime ?? {})[signature] ?? state.seen[signature] ?? 2
   const quoted = signature === '' ? 'the same failure' : `the same failure — \`${signature}\``
-  return `This turn has now produced ${quoted} ${times === 2 ? 'twice' : `${times} times`}.`
+  const earlier = (state.sessionNudges ?? 0) > 0
+  return `${earlier ? 'This session has' : 'This turn has'} now produced ${quoted} ${times === 2 ? 'twice' : `${times} times`}.`
     + ' A repeat means the hypothesis behind the last attempt is wrong, not that the fix needs another variation:'
     + ' the next guess costs as much as the previous one and is no more likely to land.'
+    + (earlier
+      ? ' This is the same failure an earlier turn was already told about, so the previous attempt did not change the hypothesis enough.'
+      : '')
     + ` Before trying a third variation, check ${RECORD_PATHS.join(' and ')} for this symptom`
     + ' — a previous session may have paid for this already, and the entries are written to be found by what you saw, not by the cause you have in mind.'
     + ' If neither file has anything, say so and carry on with a different hypothesis.'
