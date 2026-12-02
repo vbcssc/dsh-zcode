@@ -73,7 +73,7 @@ preset 行会让整个 zcode 预设不可获取，已从本 bundle 移除。需�
   加 persona 的变化量 +562（21,006 → 21,568），两侧其余 section 未变。要实测就重跑
   那天的 boot 脚本，别引用这一格当实测值。
 
-这份 persona 含 `# Durable records` 一节（5,648 字符），要求模型分三层记录：本轮草稿写 `.dsh/notes/`（每主题一个文件，文件名 `<YYYY-MM-DD-HHmm>-<topic-slug>.md`，多会话共用一个目录时不会互相覆盖），
+这份 persona 含 `# Durable records` 一节（5,648 字符），要求模型分三层记录：本轮草稿写 `.dsh/notes/`（每主题一个文件，文件名 `<session8>-<topic-slug>-<YYYY-MM-DD-HHmm>.md`，session8 是会话 id 前 8 位，多会话共用一个目录时不会互相覆盖，也能追回每篇出自哪个会话），
 可复用的形状写仓库根的 `经验教训.md`，会过期的版本/优先级/已知限制写 `项目跟踪.md`；遇阻时
 先读后两份。`verification-guard` 对这三份文档豁免"改文件必须验证"的规则，判定基准是 session
 header 里的 `cwd`——所以项目根之外的 `docs/经验教训.md` **不**豁免，它仍然是代码树的一部分。

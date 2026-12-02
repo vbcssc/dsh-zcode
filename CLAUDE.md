@@ -391,7 +391,7 @@ const mount = await mountPreset(context, record.config.id, record.config.plugins
 - **三层的分工**（persona `# Durable records`，5,193 字符；2026-11-01 由 3,684 扩充）：
   | 文件 | 内容 | 进 git 吗 |
   |---|---|---|
-  | `.dsh/notes/<YYYY-MM-DD-HHmm>-<topic-slug>.md` | 本轮草稿：探索发现、决策理由、失败的尝试；每主题一个文件，名字由内容和起始时间组成 | 否（`.dsh/` 在 `.gitignore`） |
+  | `.dsh/notes/<session8>-<topic-slug>-<YYYY-MM-DD-HHmm>.md` | 本轮草稿：探索发现、决策理由、失败的尝试；每主题一个文件，session8 是会话 id 前 8 位，名字由会话、内容和起始时间组成 | 否（`.dsh/` 在 `.gitignore`） |
   | `经验教训.md` | 可复用形状：现象 / 根因 / 判据 / 复现 | 是 |
   | `项目跟踪.md` | 会过期的东西：版本历史、下一步优先级、已知限制 | 是 |
   persona 明说"同一事实出现在两份文件里，它们迟早会不一致"，并规定两份库内文档缺失时由模型

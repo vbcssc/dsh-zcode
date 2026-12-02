@@ -228,15 +228,17 @@ export function invertShellGating(plugins) {
 /**
  * Instruction files this mode loads beyond shipped standard's `AGENTS.md`/`CLAUDE.md`.
  *
- * The released 0.2.1 `agent-instructions` has no case-insensitive matching — it stats
- * each candidate under exactly the spelling it is given — so a repository README lands
- * in context only when named here. Only the all-caps spelling is listed: `readme.md`
- * and `ReadMe.md` therefore stay unloaded by design.
- *
  * The key REPLACES the default candidate list rather than extending it, so the shipped
  * pair must be restated; dropping them would silently stop `AGENTS.md` loading.
+ *
+ * `README.md` is deliberately absent. The released 0.2.1 `agent-instructions` stats each
+ * candidate under exactly the spelling it is given, so naming it here is what makes a
+ * repository README land in context — and a README is written for people browsing the
+ * repository, not as instructions that govern how an agent works. Loading it spends the
+ * first turns of every session on prose the agent cannot act on, and on a repository whose
+ * README is large it crowds out the files that do carry the rules.
  */
-export const EXTRA_INSTRUCTION_CANDIDATES = ['AGENTS.md', 'CLAUDE.md', 'README.md']
+export const EXTRA_INSTRUCTION_CANDIDATES = ['AGENTS.md', 'CLAUDE.md']
 
 /**
  * Rewrite the `agent-instructions` row's candidate list.

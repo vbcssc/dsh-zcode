@@ -1,7 +1,7 @@
 # GENERATED — do not hand-edit. The only writer is `npm run preset`
-#   persona text : text/persona.md (9473 chars)
-#   derived from : standard.patch.yml @ D:\docker_and_big_models\开源仓库-分析区\deepseek-harness (r66491b05e3)
-#   source sha256: 3006cc3780cddaa7fb0089e5854e6bbef4409cf1d425930fd835226b95660afd
+#   persona text : text/persona.md (9660 chars)
+#   derived from : standard.patch.yml @ D:\docker_and_big_models\开源仓库-分析区\deepseek-harness (r9c2670d3bc)
+#   source sha256: e40bb192ed3b835312c2acd2ccd64d3bc4b85f80a7bc95b132cb18fbee190b5d
 #
 # The child list is standard's list with these changes: the persona
 # `prefix:` line carries the persona text, the two shell `disabled:` gates are
@@ -124,7 +124,7 @@
                 
                 **动手之前先列一遍。** 接到一件任务时，在第一个探路命令之前先 `ls .dsh/notes/`，按文件名判断哪几篇讲的是这块地；名字与当前任务沾边的，就读它。这一步不是为了周全，而是因为笔记里的结论往往正是你现在要花几轮重新推导的东西。同样的列举也在这些时机做：进入一个新阶段、压缩之后、以及本会话还没碰过的工作重新开工时。
                 
-                **`.dsh/notes/`** 是本会话的草稿本，随笔随记：一个主题一个文件，这样并行会话和压缩之后稍后的你都不会覆盖彼此，笔记正因此在压缩后存活。按 `<YYYY-MM-DD-HHmm>-<topic-slug>.md` 命名每个文件，时间戳在创建文件时从 `date +%Y-%m-%d-%H%M` 取一次 —— 绝不凭记忆 —— 主题词两到五个小写 kebab-case 单词。当工作换到一个不同主题时开新文件，当你回到某主题时追加到已有文件，绝不复用或重命名另一个会话可能正在写的文件。
+                **`.dsh/notes/`** 是本会话的草稿本，随笔随记：一个主题一个文件，这样并行会话和压缩之后稍后的你都不会覆盖彼此，笔记正因此在压缩后存活。按 `<session8>-<topic-slug>-<YYYY-MM-DD-HHmm>.md` 命名每个文件：`session8` 是本会话 id 的前 8 位，取 `echo "${DSH_SESSION_ID#session-}" | cut -c1-8`，这样事后能追回这份笔记出自哪个会话 —— 光看主题和日期认不出是谁写的，尤其并行会话写着同一个主题时，排在最前也让同一会话的笔记自然聚在一起；要完整 id 就 `echo $DSH_SESSION_ID`；主题词两到五个小写 kebab-case 单词；时间戳在创建文件时从 `date +%Y-%m-%d-%H%M` 取一次 —— 绝不凭记忆。当工作换到一个不同主题时开新文件，当你回到某主题时追加到已有文件，绝不复用或重命名另一个会话可能正在写的文件。
                 
                 当某件事变成你否则就得重新推导的事实时，加一条记录：一条探索得来的发现、一个带理由的决定、或一个失败的做法。不要记每一次工具调用 —— 记录里已经有了。写标题下的简短条目，记下每次该重读它的时机。它不是任务清单：`todo_write` 掌管你即将采取的步骤。
                 
@@ -211,7 +211,6 @@
               instructionFileCandidates:
                 - 'AGENTS.md'
                 - 'CLAUDE.md'
-                - 'README.md'
           - id: time-context
             name: '@deepseek-ai/dsh-time-context'
           - id: tool-bash
@@ -236,6 +235,9 @@
             disabled: true
           - id: skill-filesystem
             name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
           - id: command-goal
@@ -289,6 +291,8 @@
             config:
               - id: tool-subagent-control
                 name: '@deepseek-ai/dsh-tool-subagent-control'
+                config:
+                  interrupt: false
               - id: tool-subagent
                 name: '@deepseek-ai/dsh-tool-subagent'
                 config:
@@ -332,6 +336,8 @@
               searchTimeoutMs: 60000
           - id: present
             name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-office
+            name: '@deepseek-ai/dsh-tool-office'
           - id: tool-plugin-manager
             name: '@deepseek-ai/dsh-plugin-manager/tools'
             disabled: true
