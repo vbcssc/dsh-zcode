@@ -356,7 +356,14 @@ export function appendTopRows(plugins, rows) {
 export const COMPACTION_ENGINE_ROW = {
   id: 'compaction-accumulative',
   name: 'dsh-compaction-accumulative',
-  config: ['accumulationRatio: 0.15', 'maxCheckpoints: 4'],
+  config: [
+    'accumulationRatio: 0.15',
+    'maxCheckpoints: 4',
+    // 链条版提示词：完整性目标是「读更早的 checkpoint 加上这一份就能继续」，并在
+    // 压缩模式为合并时要求吸收区间内的旧 checkpoint。九段式原版是给单点压缩写的，
+    // 累积下会让每份 checkpoint 都重述整个项目。
+    'summaryDetail: claude-zh-chain',
+  ],
 }
 
 /**

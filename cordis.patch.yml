@@ -277,6 +277,7 @@
                 config:
                   accumulationRatio: 0.15
                   maxCheckpoints: 4
+                  summaryDetail: claude-zh-chain
               - id: tool-result-pruner
                 name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
                 config:
