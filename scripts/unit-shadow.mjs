@@ -27,9 +27,7 @@ import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 
 import { Context } from '@deepseek-ai/cordis'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import Tools from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 import { SECTION_NAME, SECTION_TEXT, apply } from '../src/shell-hint.js'
 
@@ -79,13 +77,9 @@ const SHIPPED =
  */
 async function harness({ shadow, bashMount }) {
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(Tools, {})
-  // 0.2.2 moved execution out of the tools row; without a mounted executor every
-  // assembly that reaches the tool table fails with ToolExecutorUnavailableError.
-  await ctx.plugin(NativeToolExecutor)
+  await mountAgentLoopTestDependencies(ctx)
   if (bashMount) {
-    ctx.tools.register({
+    ctx.get('tools').register({
       name: 'bash',
       description: 'Run a shell command.',
       parameters: {},
@@ -98,9 +92,9 @@ async function harness({ shadow, bashMount }) {
     preset = createScope(inner, { name: 'preset-under-test' })
   }, { inject: ['systemPrompt', 'tools'] }))
   // The shipped row, registered from inside the preset — same layer as this bundle's.
-  preset.ctx.systemPrompt.section({
+  preset.ctx.get('systemPrompt').section({
     name: SECTION_NAME,
-    order: preset.ctx.systemPrompt.getSectionOrder('TOOL_BASH'),
+    order: preset.ctx.get('systemPrompt').getSectionOrder('TOOL_BASH'),
     text: SHIPPED,
   })
   if (shadow) await preset.ctx.plugin(Object.assign(apply, { inject: ['systemPrompt', 'tools'] }))
@@ -114,7 +108,7 @@ async function harness({ shadow, bashMount }) {
  * @returns the section text, or undefined when absent
  */
 async function bashText(ctx, scope) {
-  const assembly = await ctx.systemPrompt.assemble(scope === undefined ? {} : { scope })
+  const assembly = await ctx.get('systemPrompt').assemble(scope === undefined ? {} : { scope })
   return assembly.sections.find(section => section.name === SECTION_NAME)?.text
 }
 
@@ -139,10 +133,8 @@ await test('a second preset with its own shipped section keeps the shipped wordi
   // The isolation claim that matters: another preset mounts the same shipped row, and
   // this preset's listener must not reach its assembly.
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(Tools, {})
-  await ctx.plugin(NativeToolExecutor)
-  ctx.tools.register({
+  await mountAgentLoopTestDependencies(ctx)
+  ctx.get('tools').register({
     name: 'bash',
     description: 'Run a shell command.',
     parameters: {},
@@ -152,9 +144,9 @@ await test('a second preset with its own shipped section keeps the shipped wordi
   const mint = async (label, shadow) => {
     let preset
     await ctx.plugin(Object.assign((inner) => { preset = createScope(inner, { name: label }) }, { inject: ['systemPrompt', 'tools'] }))
-    preset.ctx.systemPrompt.section({
+    preset.ctx.get('systemPrompt').section({
       name: SECTION_NAME,
-      order: preset.ctx.systemPrompt.getSectionOrder('TOOL_BASH'),
+      order: preset.ctx.get('systemPrompt').getSectionOrder('TOOL_BASH'),
       text: SHIPPED,
     })
     if (shadow) await preset.ctx.plugin(Object.assign(apply, { inject: ['systemPrompt', 'tools'] }))
@@ -171,12 +163,10 @@ await test('the unscoped view carries no tool:bash section at all, so nothing le
   assert.equal(await bashText(ctx, undefined), undefined)
 })
 
-await test('section registration in the preset layer throws on the shipped name', async () => {
-  const { preset } = await harness({ shadow: false, bashMount: true })
-  assert.throws(
-    () => preset.ctx.systemPrompt.section({ name: SECTION_NAME, order: 1000, text: 'shadow' }),
-    /already registered/,
-  )
+await test('a later registration in the preset layer replaces the shipped section', async () => {
+  const { ctx, key, preset } = await harness({ shadow: false, bashMount: true })
+  preset.ctx.get('systemPrompt').section({ name: SECTION_NAME, order: 1000, text: 'shadow' })
+  assert.equal(await bashText(ctx, key), 'shadow')
 })
 
 await test('with bash not mounted, the section is left as written', async () => {
@@ -186,7 +176,7 @@ await test('with bash not mounted, the section is left as written', async () => 
 
 await test('the rewrite leaves the persona-prefix section alone', async () => {
   const { ctx, key } = await harness({ shadow: true, bashMount: true })
-  const assembly = await ctx.systemPrompt.assemble({ scope: key })
+  const assembly = await ctx.get('systemPrompt').assemble({ scope: key })
   assert.equal(assembly.sections.filter(section => section.name === 'deployment:persona-prefix').length, 1)
 })
 

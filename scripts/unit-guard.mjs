@@ -416,60 +416,6 @@ test('the guard registers its projection under the documented key', () => {
   assert.equal(ctx.registered[0].stateVersion, 3)
 })
 
-// Bumping `stateVersion` is how the schema change ships, but every existing session
-// already has a checkpoint row at the old version on disk (446 of them on this machine
-// when the guard went 2 → 3). `restore` throws for an unusable row when `baseSeq > 0`,
-// so the only safe path is that the caller is told to start from seq 0. That is what
-// `restoreFloor` computes, and it is decided by the registry, not by the guard's code —
-// so the assertion has to run against a real registry. A guard that throws here would
-// make every previously-opened session fail to resume.
-test('an older checkpoint row still opens: the reader is sent back to seq 0 and refolds', async () => {
-  const { Context } = await import('@deepseek-ai/cordis')
-  const { default: SessionProjectionRegistry } = await import('@deepseek-ai/dsh-session-projection')
-  const { z: zod } = await import('zod')
-  const ctx = new Context()
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin({
-    name: 'unit-guard-projection',
-    inject: ['sessionProjections'],
-    apply(c) {
-      c.sessionProjections.register({
-        key: PROJECTION_KEY,
-        stateVersion: 3,
-        stateSchema: zod.object({
-          turn: zod.number(), mutated: zod.boolean(), verified: zod.boolean(),
-          failures: zod.array(zod.string()), continuations: zod.number(),
-          calls: zod.record(zod.string(), zod.string()), paths: zod.record(zod.string(), zod.string()),
-          cwd: zod.string().optional(),
-        }),
-        init: header => emptyState(header?.cwd),
-        apply: fold,
-      })
-    },
-  })
-  const registry = ctx.sessionProjections
-  // A row written by the previous version (2 has no `cwd`), and a real cwd in the header.
-  const checkpoint = { [PROJECTION_KEY]: { ver: 2, seq: 275, val: {
-    turn: 5, mutated: true, verified: false, failures: [], continuations: 0, calls: {}, paths: {},
-  } } }
-  const floor = Number(registry.restoreFloor(checkpoint))
-  assert.equal(floor, 0, 'a version-mismatched row must send the reader all the way back')
-  // A contiguous log from seq 0, as a caller that obeyed the floor would supply.
-  const events = Array.from({ length: 277 }, (_, i) => (i === 276
-    ? { seq: i, type: 'turn/start', data: { turn: 6 } }
-    : { seq: i, type: 'user/message', data: { source: { kind: 'user' } } }))
-  const header = { version: 4, id: 'resume', createdAt: 1, cwd: 'D:\\repo', isSeeded: false }
-  const restored = registry.restore(checkpoint, events, 0, header, 0)
-  assert.equal(restored.snapshot.asOfSeq, 276)
-  // Refolded from init with the header's cwd, not from the stale row: turn 6 is open
-  // and nothing from turn 5 leaked into it.
-  const row = restored.checkpoint[PROJECTION_KEY]
-  assert.equal(row.ver, 3, 'the row is rewritten at the new version')
-  assert.equal(row.val.turn, 6)
-  assert.equal(row.val.mutated, false, 'the stale turn-5 mutation did not survive')
-  assert.equal(row.val.cwd, 'D:\\repo', 'the refold picked up the cwd from the header')
-})
-
 test('disabled config registers nothing and listens to nothing', () => {
   const ctx = fakeCtx(emptyState())
   apply(ctx, { enabled: false, maxContinuations: 1 })

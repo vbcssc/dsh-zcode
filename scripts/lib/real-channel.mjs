@@ -314,7 +314,7 @@ export async function bootProfile({
     startedBundles: profile.layers.map(layer => layer.packageName),
     cwd,
     home,
-    overlays: [],
+    overlayPaths: [],
     telemetryDisabledEnv: undefined,
   }
   const environment = launcher.createLaunchEnvironmentSnapshot([{ source: 'process', values: process.env }])
